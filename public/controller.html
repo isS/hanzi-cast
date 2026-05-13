@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>汉字笔顺 · 控制台</title>
+<style>
+  body { margin: 0; padding: 20px; font-family: -apple-system, sans-serif; background: #fafafa; }
+  h1 { font-size: 16px; color: #666; margin: 0 0 16px; font-weight: 500; }
+  form { display: flex; gap: 8px; margin-bottom: 24px; }
+  input { flex: 1; font-size: 28px; padding: 12px 16px; border: 1px solid #ddd; border-radius: 8px; -webkit-appearance: none; }
+  button { font-size: 18px; padding: 0 24px; border: 0; border-radius: 8px; background: #1677ff; color: #fff; }
+  button:active { background: #0958d9; }
+  #status { color: #999; font-size: 13px; margin-bottom: 12px; min-height: 18px; }
+  #recent-label { color: #999; font-size: 13px; margin-bottom: 8px; }
+  #recent { display: flex; flex-wrap: wrap; gap: 8px; }
+  #recent button { font-size: 28px; padding: 8px 16px; background: #fff; color: #333; border: 1px solid #ddd; }
+</style>
+</head>
+<body>
+  <h1>汉字笔顺 · 控制台</h1>
+  <form id="f">
+    <input id="word" type="text" autocomplete="off" autofocus placeholder="输入汉字" />
+    <button type="submit">显示</button>
+  </form>
+  <div id="status"></div>
+  <div id="recent-label">最近用过</div>
+  <div id="recent"></div>
+
+  <script type="module">
+    const f = document.getElementById("f");
+    const inp = document.getElementById("word");
+    const statusEl = document.getElementById("status");
+    const recentEl = document.getElementById("recent");
+
+    function flash(msg) {
+      statusEl.textContent = msg;
+      setTimeout(() => { if (statusEl.textContent === msg) statusEl.textContent = ""; }, 1500);
+    }
+
+    async function send(word) {
+      const r = await fetch("/set", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ word }),
+      });
+      if (!r.ok) {
+        const t = await r.text();
+        flash(t || "出错");
+        return false;
+      }
+      return true;
+    }
+
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const v = inp.value.trim();
+      if (!v) return;
+      const ok = await send(v);
+      if (ok) {
+        inp.value = "";
+        inp.focus();
+      }
+    });
+
+    function renderRecent(list) {
+      recentEl.innerHTML = "";
+      for (const ch of list) {
+        const b = document.createElement("button");
+        b.textContent = ch;
+        b.addEventListener("click", () => send(ch));
+        recentEl.appendChild(b);
+      }
+    }
+
+    const es = new EventSource("/events");
+    es.onmessage = (ev) => {
+      const msg = JSON.parse(ev.data);
+      if (Array.isArray(msg.recent)) renderRecent(msg.recent);
+    };
+  </script>
+</body>
+</html>
