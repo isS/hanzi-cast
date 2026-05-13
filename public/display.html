@@ -5,58 +5,140 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
 <title>笔顺</title>
 <style>
-  html, body { margin: 0; height: 100%; background: #fff; overflow: hidden; -webkit-tap-highlight-color: transparent; }
-  body { display: flex; align-items: center; justify-content: center; font-family: -apple-system, sans-serif; }
+  html, body { margin: 0; height: 100%; background: #fff; overflow: hidden; -webkit-tap-highlight-color: transparent; font-family: -apple-system, sans-serif; }
+  #room-tag { position: fixed; top: 12px; right: 16px; color: #ccc; font-size: 13px; user-select: none; }
+  #waiting { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  #waiting .code { font-size: min(20vw, 192px); letter-spacing: 0.05em; color: #1677ff; font-feature-settings: "tnum"; }
+  #waiting .sub { color: #999; font-size: 18px; margin-top: 24px; }
+  #ready { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; }
   #stage { width: min(80vh, 80vw); height: min(80vh, 80vw); }
   #stage svg { width: 100%; height: 100%; }
   #hint { position: fixed; bottom: 16px; left: 0; right: 0; text-align: center; color: #bbb; font-size: 14px; }
 </style>
 </head>
 <body>
-  <div id="stage"></div>
-  <div id="hint">点屏幕重播</div>
+  <div id="room-tag" style="display:none"></div>
+  <div id="waiting">
+    <div class="code">------</div>
+    <div class="sub">等待手机输入此码…</div>
+  </div>
+  <div id="ready">
+    <div id="stage"></div>
+  </div>
+  <div id="hint" style="display:none">点屏幕重播</div>
+
   <script type="module">
     import HanziWriter from "https://cdn.jsdelivr.net/npm/hanzi-writer@3.7/+esm";
 
-    const stage = document.getElementById("stage");
-    let writer = null;
+    const KEY = "hwp.display.room";
+    const waitingEl = document.getElementById("waiting");
+    const readyEl = document.getElementById("ready");
+    const stageEl = document.getElementById("stage");
+    const hintEl = document.getElementById("hint");
+    const tagEl = document.getElementById("room-tag");
+    const codeEl = document.querySelector("#waiting .code");
+
     let currentChar = null;
+    let writer = null;
+    let es = null;
+
+    function formatCode(c) {
+      return c.slice(0, 3) + "-" + c.slice(3);
+    }
+
+    function showWaiting(code) {
+      codeEl.textContent = formatCode(code);
+      waitingEl.style.display = "flex";
+      readyEl.style.display = "none";
+      hintEl.style.display = "none";
+    }
+
+    function showReady() {
+      waitingEl.style.display = "none";
+      readyEl.style.display = "flex";
+      hintEl.style.display = "block";
+    }
+
+    function showRoomTag(code) {
+      tagEl.textContent = `房间 ${formatCode(code)} · 长按刷新`;
+      tagEl.style.display = "block";
+    }
 
     async function render(char) {
       currentChar = char;
-      stage.innerHTML = "";
+      stageEl.innerHTML = "";
       try {
-        writer = HanziWriter.create(stage, char, {
-          width: stage.clientWidth,
-          height: stage.clientHeight,
+        writer = HanziWriter.create(stageEl, char, {
+          width: stageEl.clientWidth,
+          height: stageEl.clientHeight,
           padding: 5,
           showOutline: true,
           strokeAnimationSpeed: 1,
           delayBetweenStrokes: 100,
-          charDataLoader: async (c, onComplete) => {
-            const res = await fetch(`/char-data/${encodeURIComponent(c)}`);
+          charDataLoader: async (c) => {
+            const res = await fetch(`/api/char-data/${encodeURIComponent(c)}`);
             if (!res.ok) {
-              stage.innerHTML = `<div style="color:#999;font-size:32px;text-align:center;line-height:${stage.clientHeight}px">未找到「${c}」的笔画数据</div>`;
+              stageEl.innerHTML = `<div style="color:#999;font-size:32px;text-align:center;line-height:${stageEl.clientHeight}px">未找到「${c}」的笔画数据</div>`;
               throw new Error("no data");
             }
             return res.json();
           },
         });
         writer.animateCharacter();
-      } catch (e) {
-        // already handled in loader
+      } catch {
+        // handled in loader
       }
     }
 
-    document.addEventListener("click", () => {
+    function connect(code) {
+      showRoomTag(code);
+      if (es) es.close();
+      es = new EventSource(`/api/rooms/${code}/events`);
+      es.onmessage = (ev) => {
+        const msg = JSON.parse(ev.data);
+        if (msg.word) {
+          showReady();
+          if (msg.word !== currentChar) render(msg.word);
+        }
+      };
+      es.onerror = () => {
+        // browser auto-reconnects; if room is gone the fetch probe handles it
+      };
+    }
+
+    async function start() {
+      const stored = localStorage.getItem(KEY);
+      if (stored) {
+        const probe = await fetch(`/api/rooms/${stored}`);
+        if (probe.ok) {
+          showWaiting(stored);
+          connect(stored);
+          return;
+        }
+        localStorage.removeItem(KEY);
+      }
+      const res = await fetch("/api/rooms", { method: "POST" });
+      const { code } = await res.json();
+      localStorage.setItem(KEY, code);
+      showWaiting(code);
+      connect(code);
+    }
+
+    stageEl.addEventListener("click", () => {
       if (currentChar) render(currentChar);
     });
 
-    const es = new EventSource("/events");
-    es.onmessage = (ev) => {
-      const msg = JSON.parse(ev.data);
-      if (msg.word && msg.word !== currentChar) render(msg.word);
-    };
+    let pressTimer = null;
+    tagEl.addEventListener("pointerdown", () => {
+      pressTimer = setTimeout(() => {
+        localStorage.removeItem(KEY);
+        location.reload();
+      }, 3000);
+    });
+    tagEl.addEventListener("pointerup", () => clearTimeout(pressTimer));
+    tagEl.addEventListener("pointercancel", () => clearTimeout(pressTimer));
+
+    start();
   </script>
 </body>
 </html>
