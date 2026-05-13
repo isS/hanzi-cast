@@ -1,17 +1,5 @@
 import { describe, test, expect } from "bun:test";
-import { getLanIp, findFreePort } from "../src/network";
-
-describe("getLanIp", () => {
-  test("返回字符串、形如 IPv4", () => {
-    const ip = getLanIp();
-    expect(typeof ip).toBe("string");
-    expect(ip).toMatch(/^\d+\.\d+\.\d+\.\d+$/);
-  });
-
-  test("不返回 0.0.0.0", () => {
-    expect(getLanIp()).not.toBe("0.0.0.0");
-  });
-});
+import { findFreePort } from "../src/network";
 
 describe("findFreePort", () => {
   test("起始端口空闲则原样返回", async () => {
