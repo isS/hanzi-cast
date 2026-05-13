@@ -11,5 +11,5 @@ function intEnv(name: string, fallback: number): number {
 export const config = {
   port: intEnv("PORT", 3000),
   roomTtlMs: intEnv("ROOM_TTL_MINUTES", 60 * 24 * 7) * 60_000,
-  gcIntervalMs: 60_000,
+  gcIntervalMs: intEnv("GC_INTERVAL_SECONDS", 60) * 1_000,
 };
