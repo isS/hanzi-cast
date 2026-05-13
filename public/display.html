@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
+<title>笔顺</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #fff; overflow: hidden; -webkit-tap-highlight-color: transparent; }
+  body { display: flex; align-items: center; justify-content: center; font-family: -apple-system, sans-serif; }
+  #stage { width: min(80vh, 80vw); height: min(80vh, 80vw); }
+  #stage svg { width: 100%; height: 100%; }
+  #hint { position: fixed; bottom: 16px; left: 0; right: 0; text-align: center; color: #bbb; font-size: 14px; }
+</style>
+</head>
+<body>
+  <div id="stage"></div>
+  <div id="hint">点屏幕重播</div>
+  <script type="module">
+    import HanziWriter from "https://cdn.jsdelivr.net/npm/hanzi-writer@3.7/+esm";
+
+    const stage = document.getElementById("stage");
+    let writer = null;
+    let currentChar = null;
+
+    async function render(char) {
+      currentChar = char;
+      stage.innerHTML = "";
+      try {
+        writer = HanziWriter.create(stage, char, {
+          width: stage.clientWidth,
+          height: stage.clientHeight,
+          padding: 5,
+          showOutline: true,
+          strokeAnimationSpeed: 1,
+          delayBetweenStrokes: 100,
+          charDataLoader: async (c, onComplete) => {
+            const res = await fetch(`/char-data/${encodeURIComponent(c)}`);
+            if (!res.ok) {
+              stage.innerHTML = `<div style="color:#999;font-size:32px;text-align:center;line-height:${stage.clientHeight}px">未找到「${c}」的笔画数据</div>`;
+              throw new Error("no data");
+            }
+            return res.json();
+          },
+        });
+        writer.animateCharacter();
+      } catch (e) {
+        // already handled in loader
+      }
+    }
+
+    document.addEventListener("click", () => {
+      if (currentChar) render(currentChar);
+    });
+
+    const es = new EventSource("/events");
+    es.onmessage = (ev) => {
+      const msg = JSON.parse(ev.data);
+      if (msg.word && msg.word !== currentChar) render(msg.word);
+    };
+  </script>
+</body>
+</html>
