@@ -5,49 +5,206 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
 <title>笔顺</title>
 <style>
-  html, body { margin: 0; height: 100%; background: #fff; overflow: hidden; -webkit-tap-highlight-color: transparent; font-family: -apple-system, sans-serif; }
-  #room-tag { position: fixed; top: 12px; right: 16px; color: #ccc; font-size: 13px; user-select: none; }
+  :root {
+    --ink: #1d1d1f;
+    --muted: #86868b;
+    --line: #e5e5e7;
+    --accent: #007aff;
+    --soft-bg: #f5f5f7;
+  }
+  html, body {
+    margin: 0; height: 100%; background: #fff; overflow: hidden;
+    -webkit-tap-highlight-color: transparent;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Rounded", "PingFang SC", sans-serif;
+    color: var(--ink);
+  }
+
+  /* top bar */
+  #gear { position: fixed; top: 14px; left: 18px; z-index: 5; width: 30px; height: 30px; cursor: pointer; opacity: 0.45; transition: opacity 0.2s; }
+  #gear:hover, #gear:active { opacity: 1; }
+  #room-tag { position: fixed; top: 16px; right: 18px; color: #ccc; font-size: 13px; user-select: none; z-index: 5; }
+
+  /* WAITING — Apple-style digit boxes */
   #waiting { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
-  #waiting .code { font-size: min(20vw, 192px); letter-spacing: 0.05em; color: #1677ff; font-feature-settings: "tnum"; }
-  #waiting .sub { color: #999; font-size: 18px; margin-top: 24px; }
-  #ready { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; }
-  #stage { width: min(80vh, 80vw); height: min(80vh, 80vw); }
+  #waiting .digits { display: flex; gap: 10px; }
+  #waiting .digits .gap { width: 18px; }
+  #waiting .digit {
+    width: min(13vw, 96px); height: min(17vw, 128px);
+    display: flex; align-items: center; justify-content: center;
+    background: var(--soft-bg); border-radius: 16px;
+    font-size: min(11vw, 80px); font-weight: 600;
+    color: var(--ink); font-feature-settings: "tnum";
+    box-shadow: 0 1px 0 rgba(0,0,0,0.04);
+    animation: pulse 2s ease-in-out infinite;
+  }
+  #waiting .digit:nth-child(2) { animation-delay: 0.1s; }
+  #waiting .digit:nth-child(3) { animation-delay: 0.2s; }
+  #waiting .digit:nth-child(5) { animation-delay: 0.3s; }
+  #waiting .digit:nth-child(6) { animation-delay: 0.4s; }
+  #waiting .digit:nth-child(7) { animation-delay: 0.5s; }
+  @keyframes pulse {
+    0%, 100% { background: var(--soft-bg); }
+    50%      { background: #eaeaef; }
+  }
+  #waiting .sub { color: var(--muted); font-size: 18px; margin-top: 36px; letter-spacing: 0.02em; }
+
+  /* READY */
+  #ready { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; padding: 40px 24px; box-sizing: border-box; }
+  #stage { width: min(58vh, 70vw); height: min(58vh, 70vw); }
   #stage svg { width: 100%; height: 100%; }
-  #hint { position: fixed; bottom: 16px; left: 0; right: 0; text-align: center; color: #bbb; font-size: 14px; }
+  #pinyin { margin-top: 8px; font-size: 30px; color: var(--muted); letter-spacing: 0.05em; min-height: 36px; }
+  #words { margin-top: 10px; font-size: 24px; color: #555; min-height: 30px; }
+  #words .sep { color: #ccc; margin: 0 10px; }
+  #ai-note {
+    margin-top: 20px; padding: 14px 22px; background: var(--soft-bg); border-radius: 14px;
+    font-size: 16px; color: #444; line-height: 1.5; max-width: 720px;
+    display: none;
+  }
+  #ai-note .icon { margin-right: 6px; }
+  #hint { position: fixed; bottom: 14px; left: 0; right: 0; text-align: center; color: #bbb; font-size: 14px; }
+
+  /* Settings modal */
+  #settings-overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.35); z-index: 10;
+    display: none; align-items: center; justify-content: center;
+  }
+  #settings-card {
+    background: #fff; border-radius: 18px; padding: 24px 28px;
+    min-width: 320px; max-width: 90vw; box-shadow: 0 10px 40px rgba(0,0,0,0.15);
+  }
+  #settings-card h3 { margin: 0 0 16px; font-size: 18px; font-weight: 600; color: var(--ink); }
+  .toggle-row {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 12px 0; border-top: 1px solid var(--line); font-size: 16px;
+  }
+  .toggle-row:first-of-type { border-top: 0; }
+  .toggle-row .meta { font-size: 12px; color: var(--muted); margin-left: 8px; }
+  /* iOS-ish switch */
+  .switch { position: relative; width: 50px; height: 30px; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .switch .slider {
+    position: absolute; inset: 0; background: #d9d9de; border-radius: 30px;
+    transition: 0.2s;
+  }
+  .switch .slider::before {
+    content: ""; position: absolute; left: 2px; top: 2px;
+    width: 26px; height: 26px; background: #fff; border-radius: 50%;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+    transition: 0.2s;
+  }
+  .switch input:checked + .slider { background: #34c759; }
+  .switch input:checked + .slider::before { transform: translateX(20px); }
+  #settings-close {
+    background: none; border: 0; font-size: 26px; color: var(--muted); cursor: pointer;
+    float: right; margin: -10px -12px 0 0; padding: 4px 10px;
+  }
 </style>
 </head>
 <body>
+
+  <svg id="gear" viewBox="0 0 24 24" fill="currentColor" style="color:#1d1d1f">
+    <path d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.61-.22l-2.39.96a7.07 7.07 0 0 0-1.62-.94l-.36-2.54A.5.5 0 0 0 13.9 2h-3.84a.5.5 0 0 0-.5.42l-.36 2.54c-.59.24-1.13.55-1.62.94l-2.39-.96a.5.5 0 0 0-.61.22L2.66 8.48a.5.5 0 0 0 .12.64l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94L2.78 14.16a.5.5 0 0 0-.12.64l1.92 3.32c.14.24.42.34.61.22l2.39-.96c.49.39 1.03.7 1.62.94l.36 2.54c.05.24.26.42.5.42h3.84c.24 0 .45-.18.5-.42l.36-2.54c.59-.24 1.13-.55 1.62-.94l2.39.96c.19.12.47.02.61-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z"/>
+  </svg>
+
   <div id="room-tag" style="display:none"></div>
+
   <div id="waiting">
-    <div class="code">------</div>
+    <div class="digits" id="digits">
+      <div class="digit">-</div>
+      <div class="digit">-</div>
+      <div class="digit">-</div>
+      <div class="gap"></div>
+      <div class="digit">-</div>
+      <div class="digit">-</div>
+      <div class="digit">-</div>
+    </div>
     <div class="sub">等待手机输入此码…</div>
   </div>
+
   <div id="ready">
     <div id="stage"></div>
+    <div id="pinyin"></div>
+    <div id="words"></div>
+    <div id="ai-note"><span class="icon">💡</span><span class="text"></span></div>
   </div>
+
   <div id="hint" style="display:none">点屏幕重播</div>
+
+  <div id="settings-overlay">
+    <div id="settings-card">
+      <button id="settings-close">×</button>
+      <h3>显示设置</h3>
+      <label class="toggle-row">
+        <span>拼音</span>
+        <span class="switch"><input type="checkbox" id="set-pinyin"/><span class="slider"></span></span>
+      </label>
+      <label class="toggle-row">
+        <span>组词</span>
+        <span class="switch"><input type="checkbox" id="set-words"/><span class="slider"></span></span>
+      </label>
+      <label class="toggle-row">
+        <span>AI 小贴士 <span class="meta">默认关</span></span>
+        <span class="switch"><input type="checkbox" id="set-ai"/><span class="slider"></span></span>
+      </label>
+    </div>
+  </div>
 
   <script type="module">
     import HanziWriter from "https://cdn.jsdelivr.net/npm/hanzi-writer@3.7/+esm";
+    import { pinyin as toPinyin } from "https://cdn.jsdelivr.net/npm/pinyin-pro@3/+esm";
 
-    const KEY = "hwp.display.room";
-    const waitingEl = document.getElementById("waiting");
-    const readyEl = document.getElementById("ready");
-    const stageEl = document.getElementById("stage");
-    const hintEl = document.getElementById("hint");
-    const tagEl = document.getElementById("room-tag");
-    const codeEl = document.querySelector("#waiting .code");
+    const ROOM_KEY = "hwp.display.room";
+    const SETTINGS_KEY = "hwp.display.settings";
+    const DEFAULT_SETTINGS = { pinyin: true, words: true, ai: false };
+
+    const $ = (id) => document.getElementById(id);
+    const waitingEl = $("waiting");
+    const readyEl = $("ready");
+    const stageEl = $("stage");
+    const pinyinEl = $("pinyin");
+    const wordsEl = $("words");
+    const aiNoteEl = $("ai-note");
+    const aiTextEl = aiNoteEl.querySelector(".text");
+    const hintEl = $("hint");
+    const tagEl = $("room-tag");
+    const digitsEl = $("digits");
+    const gearEl = $("gear");
+    const overlayEl = $("settings-overlay");
 
     let currentChar = null;
     let writer = null;
     let es = null;
+    let extrasCache = null;
+    let settings = loadSettings();
+
+    function loadSettings() {
+      try {
+        return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}") };
+      } catch { return { ...DEFAULT_SETTINGS }; }
+    }
+
+    function saveSettings() {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    }
+
+    function syncSettingsUi() {
+      $("set-pinyin").checked = settings.pinyin;
+      $("set-words").checked = settings.words;
+      $("set-ai").checked = settings.ai;
+    }
 
     function formatCode(c) {
       return c.slice(0, 3) + "-" + c.slice(3);
     }
 
+    function renderDigits(code) {
+      const digits = code.split("");
+      const slots = digitsEl.querySelectorAll(".digit");
+      slots.forEach((el, i) => el.textContent = digits[i] || "-");
+    }
+
     function showWaiting(code) {
-      codeEl.textContent = formatCode(code);
+      renderDigits(code);
       waitingEl.style.display = "flex";
       readyEl.style.display = "none";
       hintEl.style.display = "none";
@@ -64,9 +221,50 @@
       tagEl.style.display = "block";
     }
 
+    async function getExtras(char) {
+      if (!extrasCache) {
+        try {
+          extrasCache = await fetch("/extras.json").then((r) => r.json());
+        } catch {
+          extrasCache = {};
+        }
+      }
+      const entry = extrasCache[char];
+      if (entry) return entry;
+      let py = "";
+      try {
+        py = toPinyin(char, { toneType: "symbol" });
+      } catch { /* fallback empty */ }
+      return { py };
+    }
+
+    function applyExtras(extras) {
+      pinyinEl.textContent = (settings.pinyin && extras.py) ? extras.py : "";
+      pinyinEl.style.visibility = pinyinEl.textContent ? "visible" : "hidden";
+
+      if (settings.words && Array.isArray(extras.words) && extras.words.length) {
+        wordsEl.innerHTML = extras.words
+          .map((w) => `<span>${w}</span>`)
+          .join(`<span class="sep">·</span>`);
+        wordsEl.style.visibility = "visible";
+      } else {
+        wordsEl.innerHTML = "";
+        wordsEl.style.visibility = "hidden";
+      }
+
+      if (settings.ai && extras.ai) {
+        aiTextEl.textContent = extras.ai;
+        aiNoteEl.style.display = "block";
+      } else {
+        aiNoteEl.style.display = "none";
+      }
+    }
+
     async function render(char) {
       currentChar = char;
       stageEl.innerHTML = "";
+      const extras = await getExtras(char);
+      applyExtras(extras);
       try {
         writer = HanziWriter.create(stageEl, char, {
           width: stageEl.clientWidth,
@@ -86,7 +284,7 @@
         });
         writer.animateCharacter();
       } catch {
-        // handled in loader
+        // already shown in loader
       }
     }
 
@@ -101,42 +299,73 @@
           if (msg.word !== currentChar) render(msg.word);
         }
       };
-      es.onerror = () => {
-        // browser auto-reconnects; if room is gone the fetch probe handles it
-      };
     }
 
     async function start() {
-      const stored = localStorage.getItem(KEY);
+      const stored = localStorage.getItem(ROOM_KEY);
       if (stored) {
         const probe = await fetch(`/api/rooms/${stored}`);
         if (probe.ok) {
-          showWaiting(stored);
+          const room = await probe.json();
+          if (room.word) {
+            showReady();
+            await render(room.word);
+          } else {
+            showWaiting(stored);
+          }
           connect(stored);
           return;
         }
-        localStorage.removeItem(KEY);
+        localStorage.removeItem(ROOM_KEY);
       }
       const res = await fetch("/api/rooms", { method: "POST" });
       const { code } = await res.json();
-      localStorage.setItem(KEY, code);
+      localStorage.setItem(ROOM_KEY, code);
       showWaiting(code);
       connect(code);
     }
 
+    // tap stage to replay (only when in READY)
     stageEl.addEventListener("click", () => {
       if (currentChar) render(currentChar);
     });
 
+    // long-press room tag to force re-pair
     let pressTimer = null;
     tagEl.addEventListener("pointerdown", () => {
       pressTimer = setTimeout(() => {
-        localStorage.removeItem(KEY);
+        localStorage.removeItem(ROOM_KEY);
         location.reload();
       }, 3000);
     });
     tagEl.addEventListener("pointerup", () => clearTimeout(pressTimer));
     tagEl.addEventListener("pointercancel", () => clearTimeout(pressTimer));
+
+    // settings open/close
+    gearEl.addEventListener("click", () => {
+      syncSettingsUi();
+      overlayEl.style.display = "flex";
+    });
+    $("settings-close").addEventListener("click", () => {
+      overlayEl.style.display = "none";
+    });
+    overlayEl.addEventListener("click", (e) => {
+      if (e.target === overlayEl) overlayEl.style.display = "none";
+    });
+
+    function bindToggle(id, key) {
+      $(id).addEventListener("change", async (e) => {
+        settings[key] = e.target.checked;
+        saveSettings();
+        if (currentChar) {
+          const extras = await getExtras(currentChar);
+          applyExtras(extras);
+        }
+      });
+    }
+    bindToggle("set-pinyin", "pinyin");
+    bindToggle("set-words", "words");
+    bindToggle("set-ai", "ai");
 
     start();
   </script>

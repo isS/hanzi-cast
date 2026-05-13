@@ -38,6 +38,9 @@ async function handle(req: Request): Promise<Response> {
   if (method === "GET" && path === "/display") {
     return new Response(Bun.file(join(PUBLIC_DIR, "display.html")));
   }
+  if (method === "GET" && path === "/extras.json") {
+    return new Response(Bun.file(join(PUBLIC_DIR, "extras.json")));
+  }
 
   if (method === "POST" && path === "/api/rooms") {
     const room = store.create();
