@@ -33,6 +33,7 @@ bun server.ts
 |---|---|---|
 | `PORT` | 3000 | 监听端口；占用则顺延 |
 | `ROOM_TTL_MINUTES` | 10080（7 天） | 房间无活动多久后自动清除 |
+| `GC_INTERVAL_SECONDS` | 60 | GC 扫描间隔（调小可加速过期回收，测试用） |
 
 例：`ROOM_TTL_MINUTES=60 bun server.ts` → 房间 1 小时无活动失效。
 
