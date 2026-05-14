@@ -66,18 +66,31 @@
   #linked .sub   { color: var(--muted); font-size: 18px; margin-top: 12px; }
 
   /* READY */
-  #ready { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; padding: 40px 24px; box-sizing: border-box; }
-  #stage { width: min(58vh, 70vw); height: min(58vh, 70vw); }
+  #ready { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; padding: 32px 24px 60px; box-sizing: border-box; }
+  #stage { width: min(52vh, 62vw); height: min(52vh, 62vw); }
   #stage svg { width: 100%; height: 100%; }
-  #pinyin { margin-top: 8px; font-size: 30px; color: var(--muted); letter-spacing: 0.05em; min-height: 36px; }
-  #words { margin-top: 10px; font-size: 24px; color: #555; min-height: 30px; }
-  #words .sep { color: #ccc; margin: 0 10px; }
+  #pinyin { margin-top: 6px; font-size: 26px; color: var(--muted); letter-spacing: 0.05em; min-height: 32px; font-feature-settings: "tnum"; }
+  #words { margin-top: 8px; font-size: 22px; color: #555; min-height: 28px; }
+  #words .sep { color: #ccc; margin: 0 8px; }
   #ai-note {
-    margin-top: 20px; padding: 14px 22px; background: var(--soft-bg); border-radius: 14px;
-    font-size: 16px; color: #444; line-height: 1.5; max-width: 720px;
-    display: none;
+    margin-top: 18px; padding: 14px 20px; background: var(--soft-bg); border-radius: 14px;
+    color: #333; line-height: 1.6; max-width: 640px; display: none;
   }
-  #ai-note .icon { margin-right: 6px; }
+  #ai-note .ai-label {
+    display: inline-block;
+    background: linear-gradient(135deg, #ffd86b 0%, #ffb056 100%);
+    color: #6b4400;
+    font-size: 11px; font-weight: 600; letter-spacing: 0.08em;
+    padding: 2px 10px; border-radius: 999px;
+    margin-bottom: 8px;
+  }
+  #ai-note .ai-body {
+    font-size: 16px;
+  }
+  #ai-note .ai-body.streaming::after {
+    content: "▍"; color: #999; margin-left: 2px; animation: blink 1s steps(1) infinite;
+  }
+  @keyframes blink { 50% { opacity: 0; } }
   #hint { position: fixed; bottom: 14px; left: 0; right: 0; text-align: center; color: #bbb; font-size: 14px; }
 
   /* Settings modal */
@@ -148,7 +161,10 @@
     <div id="stage"></div>
     <div id="pinyin"></div>
     <div id="words"></div>
-    <div id="ai-note"><span class="icon">💡</span><span class="text"></span></div>
+    <div id="ai-note">
+      <div class="ai-label">💡 AI 小贴士</div>
+      <div class="ai-body"></div>
+    </div>
   </div>
 
   <div id="hint" style="display:none">点屏幕重播</div>
@@ -188,7 +204,7 @@
     const pinyinEl = $("pinyin");
     const wordsEl = $("words");
     const aiNoteEl = $("ai-note");
-    const aiTextEl = aiNoteEl.querySelector(".text");
+    const aiTextEl = aiNoteEl.querySelector(".ai-body");
     const hintEl = $("hint");
     const tagEl = $("room-tag");
     const digitsEl = $("digits");
@@ -273,31 +289,44 @@
 
     const aiNoteMemo = new Map();
 
-    function streamDynamicAiNote(char, onChunk) {
-      // returns a promise that resolves to final text or null
+    function streamDynamicAiNote(char, callbacks) {
+      // callbacks: { onWords(arr), onChunk(sofar), onError() }
+      // returns a promise that resolves to {words, note} or null
       return new Promise((resolve) => {
         if (aiNoteMemo.has(char)) {
           const cached = aiNoteMemo.get(char);
-          if (cached) onChunk(cached, true);
+          if (cached) {
+            callbacks.onWords?.(cached.words || []);
+            callbacks.onChunk?.(cached.note || "");
+          }
           resolve(cached);
           return;
         }
         const url = `/api/ai-note/${encodeURIComponent(char)}`;
         const es = new EventSource(url);
         let assembled = "";
+        let words = [];
+        es.addEventListener("words", (ev) => {
+          try {
+            const data = JSON.parse(ev.data);
+            words = Array.isArray(data.words) ? data.words : [];
+            callbacks.onWords?.(words);
+          } catch {}
+        });
         es.addEventListener("chunk", (ev) => {
           try {
             const { text } = JSON.parse(ev.data);
             assembled += text;
-            onChunk(assembled, false);
+            callbacks.onChunk?.(assembled);
           } catch {}
         });
         es.addEventListener("done", () => {
           es.close();
-          aiNoteMemo.set(char, assembled || null);
-          resolve(assembled || null);
+          const result = assembled ? { words, note: assembled } : null;
+          aiNoteMemo.set(char, result);
+          resolve(result);
         });
-        es.addEventListener("error", (ev) => {
+        es.addEventListener("error", () => {
           es.close();
           aiNoteMemo.set(char, null);
           resolve(null);
@@ -305,19 +334,26 @@
       });
     }
 
+    function renderWordsRow(list) {
+      if (!list || !list.length) {
+        wordsEl.innerHTML = "";
+        wordsEl.style.visibility = "hidden";
+        return;
+      }
+      wordsEl.innerHTML = list
+        .map((w) => `<span>${w}</span>`)
+        .join(`<span class="sep">·</span>`);
+      wordsEl.style.visibility = "visible";
+    }
+
     async function applyExtras(char, extras) {
       pinyinEl.textContent = (settings.pinyin && extras.py) ? extras.py : "";
       pinyinEl.style.visibility = pinyinEl.textContent ? "visible" : "hidden";
 
-      if (settings.words && Array.isArray(extras.words) && extras.words.length) {
-        wordsEl.innerHTML = extras.words
-          .map((w) => `<span>${w}</span>`)
-          .join(`<span class="sep">·</span>`);
-        wordsEl.style.visibility = "visible";
-      } else {
-        wordsEl.innerHTML = "";
-        wordsEl.style.visibility = "hidden";
-      }
+      const showWords = settings.words;
+      renderWordsRow(showWords && Array.isArray(extras.words) ? extras.words : []);
+
+      aiTextEl.classList.remove("streaming");
 
       if (!settings.ai) {
         aiNoteEl.style.display = "none";
@@ -328,15 +364,26 @@
         aiNoteEl.style.display = "block";
         return;
       }
-      // 没有精选 ai 字段，去服务端流式生成
+      // 精选里没有 → 流式生成 (组词 + 贴士)
       aiTextEl.textContent = "AI 在想…";
+      aiTextEl.classList.add("streaming");
       aiNoteEl.style.display = "block";
-      const final = await streamDynamicAiNote(char, (sofar) => {
-        if (currentChar !== char) return;
-        aiTextEl.textContent = sofar;
+
+      let firstChunk = true;
+      const result = await streamDynamicAiNote(char, {
+        onWords: (list) => {
+          if (currentChar !== char) return;
+          if (showWords) renderWordsRow(list);
+        },
+        onChunk: (sofar) => {
+          if (currentChar !== char) return;
+          if (firstChunk) { aiTextEl.textContent = ""; firstChunk = false; }
+          aiTextEl.textContent = sofar;
+        },
       });
       if (currentChar !== char) return;
-      if (!final) aiNoteEl.style.display = "none";
+      aiTextEl.classList.remove("streaming");
+      if (!result) aiNoteEl.style.display = "none";
     }
 
     async function render(char) {

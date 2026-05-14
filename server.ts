@@ -108,8 +108,8 @@ async function handle(req: Request): Promise<Response> {
     const wantStream = (req.headers.get("accept") ?? "").includes("text/event-stream");
     if (!wantStream) {
       try {
-        const note = await aiNotes.getNote(ch);
-        return Response.json({ char: ch, note });
+        const result = await aiNotes.getNote(ch);
+        return Response.json({ char: ch, words: result.words, note: result.note });
       } catch (e) {
         return new Response(`ai note error: ${(e as Error).message}`, { status: 502 });
       }
@@ -122,7 +122,10 @@ async function handle(req: Request): Promise<Response> {
           controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
         };
         try {
-          await aiNotes!.streamNote(ch, (chunk) => send("chunk", { text: chunk }));
+          await aiNotes!.streamNote(ch, {
+            onWords: (words) => send("words", { words }),
+            onChunk: (chunk) => send("chunk", { text: chunk }),
+          });
           send("done", { ok: true });
         } catch (e) {
           send("error", { message: (e as Error).message });

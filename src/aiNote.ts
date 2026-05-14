@@ -10,16 +10,29 @@ export interface AiNoteOptions {
   maxTokens?: number;
 }
 
-const SYSTEM_PROMPT = `你是给一年级孩子（7 岁中国男孩）写"AI 通识小贴士"的助手。
+const SYSTEM_PROMPT = `你是给一年级中国小男孩（7 岁）写汉字小科普的助手。
 
-为给定的汉字写一句小贴士：
-- 一句话，30~80 字
-- 关联 2024-2026 硅谷 / 全球 AI 圈最新的概念、公司或产品（如 ChatGPT / Claude / Sora / Midjourney / Waymo / Tesla Optimus / Figure / NVIDIA / o1 推理模型 / 多模态 / AI Agent 等；中国 AI 也可以——DeepSeek / Qwen 等）
-- 如果该字与 AI 关联不强，可巧妙引申（如：颜色字→AI 配色、动作字→机器人动作、自然字→AI 气象/科学预测等）
-- 用画面感、生活化比喻，不说教
-- 不要前缀、引号、解释——直接给最终文本一句话`;
+输入：一个汉字。输出：严格按下面两行格式。
+
+第一行：3 个最常见的组词，用「·」分隔。要选最简单常用的（最好是教材或日常生活里能见到的）。例如：舞台·操作台·站台
+第二行：从这 3 个词中挑一个最适合的，写一句让孩子明白这个词跟"AI / 互联网 / 机器人 / 编程"的最新关系的话。30~70 字。要：
+- 明确以"组词1（你挑的那个）"开头作为桥梁
+- 联系 2024-2026 真实存在的 AI 公司或产品（ChatGPT / Claude / Sora / Veo / Midjourney / Waymo / Tesla Optimus / Figure / NVIDIA / DeepSeek / Qwen / o1 推理 等）
+- 有画面感，不说教
+- 不要"小朋友"之类的称呼
+
+格式要求：严格只输出两行，无前缀、无引号、无 JSON、无解释。第一行末尾换行后立即开始第二行。
+
+示例 1（汉字：台）：
+舞台·操作台·站台
+舞台是给演员表演的地方。现在 OpenAI 的 Sora 一秒就能拍出有人在大舞台上跳舞的视频，连服装和灯光都自动配齐。
+
+示例 2（汉字：飞）：
+飞机·飞行·起飞
+飞机起飞前的航线检查越来越多交给 AI 来做。波音用的系统能在几秒里看完几千条仪表数据，比飞行员检查得还快。`;
 
 interface CacheEntry {
+  words: string[];
   note: string;
   generatedAt: number;
   model: string;
@@ -29,59 +42,59 @@ interface CacheFile {
   notes: Record<string, CacheEntry>;
 }
 
-export type ChunkHandler = (chunk: string) => void;
+export interface StreamCallbacks {
+  onWords: (words: string[]) => void;
+  onChunk: (chunk: string) => void;
+}
+
+export interface NoteResult {
+  words: string[];
+  note: string;
+}
 
 export class AiNoteService {
   private cache: Record<string, CacheEntry> = {};
-  private readonly inflight = new Map<string, Promise<string>>();
   private readonly hardTimeoutMs: number;
   private readonly maxTokens: number;
 
   constructor(private readonly opts: AiNoteOptions) {
     this.hardTimeoutMs = opts.hardTimeoutMs ?? 8000;
-    this.maxTokens = opts.maxTokens ?? 200;
+    this.maxTokens = opts.maxTokens ?? 220;
     this.load();
   }
 
-  /** Non-streaming, returns the full note once ready. Uses cache if available. */
-  async getNote(char: string): Promise<string> {
+  /** Non-streaming, returns the full result once ready. Uses cache if available. */
+  async getNote(char: string): Promise<NoteResult> {
     const hit = this.cache[char];
-    if (hit) return hit.note;
-
-    const pending = this.inflight.get(char);
-    if (pending) return pending;
-
-    const job = this.generate(char, undefined)
-      .then((note) => this.saveAndReturn(char, note))
-      .finally(() => this.inflight.delete(char));
-
-    this.inflight.set(char, job);
-    return job;
+    if (hit) return { words: hit.words, note: hit.note };
+    const result = await this.generate(char, undefined);
+    return this.saveAndReturn(char, result);
   }
 
-  /**
-   * Streaming. Calls `onChunk` for each incremental piece of text as it arrives.
-   * Returns the full assembled note. Cached results are emitted in one onChunk call.
-   */
-  async streamNote(char: string, onChunk: ChunkHandler): Promise<string> {
+  /** Streaming with separate callbacks for words (line 1) and AI tip chunks (line 2). */
+  async streamNote(char: string, cb: StreamCallbacks): Promise<NoteResult> {
     const hit = this.cache[char];
     if (hit) {
-      onChunk(hit.note);
-      return hit.note;
+      cb.onWords(hit.words);
+      cb.onChunk(hit.note);
+      return { words: hit.words, note: hit.note };
     }
-    // If another request is already generating, we still want our own stream for this client.
-    // Simpler: just generate. The risk of duplicate LLM calls in close succession is bounded by inflight dedup ONLY for non-streaming. For streaming, allow parallel — write-last-wins to cache.
-    const note = await this.generate(char, onChunk);
-    return this.saveAndReturn(char, note);
+    const result = await this.generate(char, cb);
+    return this.saveAndReturn(char, result);
   }
 
-  private saveAndReturn(char: string, note: string): string {
-    this.cache[char] = { note, generatedAt: Date.now(), model: this.opts.model };
+  private saveAndReturn(char: string, result: NoteResult): NoteResult {
+    this.cache[char] = {
+      words: result.words,
+      note: result.note,
+      generatedAt: Date.now(),
+      model: this.opts.model,
+    };
     this.persist();
-    return note;
+    return result;
   }
 
-  private async generate(char: string, onChunk: ChunkHandler | undefined): Promise<string> {
+  private async generate(char: string, cb: StreamCallbacks | undefined): Promise<NoteResult> {
     const url = `${this.opts.baseUrl.replace(/\/$/, "")}/chat/completions`;
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), this.hardTimeoutMs);
@@ -102,7 +115,7 @@ export class AiNoteService {
           ],
           temperature: 0.7,
           max_tokens: this.maxTokens,
-          stream: onChunk !== undefined,
+          stream: cb !== undefined,
         }),
       });
       if (!res.ok) {
@@ -110,44 +123,65 @@ export class AiNoteService {
         throw new Error(`LLM ${res.status}: ${body.slice(0, 300)}`);
       }
 
-      if (onChunk === undefined) {
+      if (cb === undefined) {
         const data = (await res.json()) as {
           choices?: Array<{ message?: { content?: string } }>;
         };
-        const content = data.choices?.[0]?.message?.content?.trim();
-        if (!content) throw new Error("LLM returned empty content");
-        return content;
+        const content = data.choices?.[0]?.message?.content?.trim() ?? "";
+        return splitResponse(content);
       }
 
-      // streaming path
+      // streaming: extract first line as words, stream remainder as ai chunks
       if (!res.body) throw new Error("LLM returned no body for stream");
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
-      let full = "";
+      let assembled = "";
+      let wordsEmitted = false;
+      let wordsList: string[] = [];
+      let noteAccum = "";
+
+      const tryEmitWords = () => {
+        if (wordsEmitted) return;
+        const nl = assembled.indexOf("\n");
+        if (nl === -1) return;
+        const wordsLine = assembled.slice(0, nl).trim();
+        wordsList = parseWordsLine(wordsLine);
+        cb.onWords(wordsList);
+        wordsEmitted = true;
+        // anything after newline starts the note
+        const rest = assembled.slice(nl + 1);
+        if (rest) {
+          noteAccum += rest;
+          cb.onChunk(rest);
+        }
+      };
 
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
-        // SSE frames separated by \n\n; lines start with "data: "
         let idx: number;
         while ((idx = buffer.indexOf("\n\n")) !== -1) {
           const frame = buffer.slice(0, idx);
           buffer = buffer.slice(idx + 2);
           for (const line of frame.split("\n")) {
-            const trimmed = line.trim();
-            if (!trimmed.startsWith("data:")) continue;
-            const payload = trimmed.slice(5).trim();
+            const t = line.trim();
+            if (!t.startsWith("data:")) continue;
+            const payload = t.slice(5).trim();
             if (payload === "[DONE]") continue;
             try {
               const parsed = JSON.parse(payload) as {
                 choices?: Array<{ delta?: { content?: string } }>;
               };
               const piece = parsed.choices?.[0]?.delta?.content;
-              if (piece) {
-                full += piece;
-                onChunk(piece);
+              if (!piece) continue;
+              if (!wordsEmitted) {
+                assembled += piece;
+                tryEmitWords();
+              } else {
+                noteAccum += piece;
+                cb.onChunk(piece);
               }
             } catch {
               // ignore malformed chunk
@@ -155,9 +189,20 @@ export class AiNoteService {
           }
         }
       }
-      const trimmed = full.trim();
-      if (!trimmed) throw new Error("LLM returned empty stream");
-      return trimmed;
+
+      // edge case: stream ended without ever seeing newline (LLM put everything on one line)
+      if (!wordsEmitted) {
+        const fallback = splitResponse(assembled);
+        cb.onWords(fallback.words);
+        cb.onChunk(fallback.note);
+        return fallback;
+      }
+
+      const trimmed = noteAccum.trim();
+      if (!trimmed) {
+        return { words: wordsList, note: "" };
+      }
+      return { words: wordsList, note: trimmed };
     } finally {
       clearTimeout(timeout);
     }
@@ -167,7 +212,16 @@ export class AiNoteService {
     if (!existsSync(this.opts.cacheFile)) return;
     try {
       const raw = JSON.parse(readFileSync(this.opts.cacheFile, "utf8")) as CacheFile;
-      this.cache = raw.notes ?? {};
+      const incoming = raw.notes ?? {};
+      // backward compat: old entries had only `note` field; default `words` to []
+      for (const [k, v] of Object.entries(incoming)) {
+        this.cache[k] = {
+          words: Array.isArray((v as CacheEntry).words) ? (v as CacheEntry).words : [],
+          note: (v as CacheEntry).note ?? "",
+          generatedAt: (v as CacheEntry).generatedAt ?? 0,
+          model: (v as CacheEntry).model ?? "",
+        };
+      }
     } catch (e) {
       console.error("Failed to load ai-notes cache:", (e as Error).message);
     }
@@ -182,4 +236,25 @@ export class AiNoteService {
       console.error("Failed to persist ai-notes cache:", (e as Error).message);
     }
   }
+}
+
+function parseWordsLine(line: string): string[] {
+  return line
+    .split(/[·•・\s|,，]+/)
+    .map((w) => w.trim())
+    .filter((w) => w.length > 0 && w.length <= 6)
+    .slice(0, 3);
+}
+
+function splitResponse(text: string): NoteResult {
+  const trimmed = text.trim();
+  const nl = trimmed.indexOf("\n");
+  if (nl === -1) {
+    // No newline — treat whole thing as note, no words
+    return { words: [], note: trimmed };
+  }
+  return {
+    words: parseWordsLine(trimmed.slice(0, nl)),
+    note: trimmed.slice(nl + 1).trim(),
+  };
 }
