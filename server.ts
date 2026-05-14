@@ -5,14 +5,28 @@ import { fetchCharData } from "./src/charData.ts";
 import { SSEBroadcaster } from "./src/sse.ts";
 import { RoomStore } from "./src/rooms.ts";
 import { config } from "./src/config.ts";
+import { AiNoteService } from "./src/aiNote.ts";
 
 const ROOT = import.meta.dir;
 const PUBLIC_DIR = join(ROOT, "public");
 const CACHE_DIR = join(ROOT, "cache");
 const DATA_FILE = join(ROOT, "data", "rooms.json");
+const AI_NOTES_FILE = join(ROOT, "data", "ai-notes.json");
 
 const store = new RoomStore({ ttlMs: config.roomTtlMs, dataFile: DATA_FILE });
 const buses = new Map<string, SSEBroadcaster>();
+
+const LLM_API_KEY = process.env.LLM_API_KEY;
+const LLM_BASE_URL = process.env.LLM_BASE_URL;
+const LLM_MODEL = process.env.LLM_MODEL;
+const aiNotes = LLM_API_KEY && LLM_BASE_URL && LLM_MODEL
+  ? new AiNoteService({
+      apiKey: LLM_API_KEY,
+      baseUrl: LLM_BASE_URL,
+      model: LLM_MODEL,
+      cacheFile: AI_NOTES_FILE,
+    })
+  : null;
 
 function busFor(code: string): SSEBroadcaster {
   let b = buses.get(code);
@@ -79,6 +93,18 @@ async function handle(req: Request): Promise<Response> {
     }
   }
 
+  if (method === "GET" && path.startsWith("/api/ai-note/")) {
+    if (!aiNotes) return new Response("ai note disabled", { status: 503 });
+    const ch = decodeURIComponent(path.slice("/api/ai-note/".length));
+    if (!/^\p{Script=Han}$/u.test(ch)) return new Response("expect a single han char", { status: 400 });
+    try {
+      const note = await aiNotes.getNote(ch);
+      return Response.json({ char: ch, note });
+    } catch (e) {
+      return new Response(`ai note error: ${(e as Error).message}`, { status: 502 });
+    }
+  }
+
   if (method === "GET" && path.startsWith("/api/char-data/")) {
     const ch = decodeURIComponent(path.slice("/api/char-data/".length));
     try {
@@ -99,10 +125,11 @@ setInterval(() => {
 }, config.gcIntervalMs);
 
 const port = await findFreePort(config.port, 20);
-Bun.serve({ port, hostname: "0.0.0.0", fetch: handle });
+Bun.serve({ port, hostname: "0.0.0.0", fetch: handle, idleTimeout: 150 });
 
 const ttlDays = (config.roomTtlMs / 86_400_000).toFixed(1);
 console.log(`\n✓ Hanzi Writer Pad listening on http://0.0.0.0:${port}`);
 console.log(`  Room TTL: ${ttlDays} days`);
 console.log(`  Data file: ${DATA_FILE}`);
+console.log(`  AI notes:  ${aiNotes ? `enabled (${LLM_MODEL})` : "disabled (set LLM_API_KEY/LLM_BASE_URL/LLM_MODEL)"}`);
 console.log("");

@@ -34,6 +34,9 @@ bun server.ts
 | `PORT` | 3000 | 监听端口；占用则顺延 |
 | `ROOM_TTL_MINUTES` | 10080（7 天） | 房间无活动多久后自动清除 |
 | `GC_INTERVAL_SECONDS` | 60 | GC 扫描间隔（调小可加速过期回收，测试用） |
+| `LLM_API_KEY` | — | OpenAI 兼容 API 的 key；不设则 AI 贴士回退到 `public/extras.json` 精选 |
+| `LLM_BASE_URL` | — | 如 `https://coding.dashscope.aliyuncs.com/v1`（阿里云百炼）、`https://api.deepseek.com/v1`、`https://api.openai.com/v1` |
+| `LLM_MODEL` | — | 如 `qwen3.6-plus`、`deepseek-chat`、`gpt-4o-mini` |
 
 例：`ROOM_TTL_MINUTES=60 bun server.ts` → 房间 1 小时无活动失效。
 
@@ -41,6 +44,8 @@ bun server.ts
 
 - 字形：[hanzi-writer-data](https://github.com/chanind/hanzi-writer-data)，约 9500 字。首次拉一次（约 100ms），之后缓存到 `cache/`，断网也能用。
 - 房间状态：写入 `data/rooms.json`，重启自动恢复。
+- 精选 AI 通识贴士：`public/extras.json`，~43 个一年级常用字。
+- 动态生成 AI 贴士（可选）：未在精选里的字，若配置了 LLM 三件套，前端开"AI 小贴士"开关时会调用 LLM 生成一句话，缓存到 `data/ai-notes.json`。首次约 1 分钟，之后秒回。
 
 ## 部署
 
