@@ -273,20 +273,36 @@
 
     const aiNoteMemo = new Map();
 
-    async function fetchDynamicAiNote(char) {
-      if (aiNoteMemo.has(char)) return aiNoteMemo.get(char);
-      try {
-        const res = await fetch(`/api/ai-note/${encodeURIComponent(char)}`);
-        if (!res.ok) {
-          aiNoteMemo.set(char, null);
-          return null;
+    function streamDynamicAiNote(char, onChunk) {
+      // returns a promise that resolves to final text or null
+      return new Promise((resolve) => {
+        if (aiNoteMemo.has(char)) {
+          const cached = aiNoteMemo.get(char);
+          if (cached) onChunk(cached, true);
+          resolve(cached);
+          return;
         }
-        const { note } = await res.json();
-        aiNoteMemo.set(char, note);
-        return note;
-      } catch {
-        return null;
-      }
+        const url = `/api/ai-note/${encodeURIComponent(char)}`;
+        const es = new EventSource(url);
+        let assembled = "";
+        es.addEventListener("chunk", (ev) => {
+          try {
+            const { text } = JSON.parse(ev.data);
+            assembled += text;
+            onChunk(assembled, false);
+          } catch {}
+        });
+        es.addEventListener("done", () => {
+          es.close();
+          aiNoteMemo.set(char, assembled || null);
+          resolve(assembled || null);
+        });
+        es.addEventListener("error", (ev) => {
+          es.close();
+          aiNoteMemo.set(char, null);
+          resolve(null);
+        });
+      });
     }
 
     async function applyExtras(char, extras) {
@@ -312,16 +328,15 @@
         aiNoteEl.style.display = "block";
         return;
       }
-      // 没有精选 ai 字段，去服务端动态生成
+      // 没有精选 ai 字段，去服务端流式生成
       aiTextEl.textContent = "AI 在想…";
       aiNoteEl.style.display = "block";
-      const dynamic = await fetchDynamicAiNote(char);
-      if (currentChar !== char) return; // 用户已经切到下一个字了
-      if (dynamic) {
-        aiTextEl.textContent = dynamic;
-      } else {
-        aiNoteEl.style.display = "none";
-      }
+      const final = await streamDynamicAiNote(char, (sofar) => {
+        if (currentChar !== char) return;
+        aiTextEl.textContent = sofar;
+      });
+      if (currentChar !== char) return;
+      if (!final) aiNoteEl.style.display = "none";
     }
 
     async function render(char) {

@@ -104,12 +104,40 @@ async function handle(req: Request): Promise<Response> {
     if (!aiNotes) return new Response("ai note disabled", { status: 503 });
     const ch = decodeURIComponent(path.slice("/api/ai-note/".length));
     if (!/^\p{Script=Han}$/u.test(ch)) return new Response("expect a single han char", { status: 400 });
-    try {
-      const note = await aiNotes.getNote(ch);
-      return Response.json({ char: ch, note });
-    } catch (e) {
-      return new Response(`ai note error: ${(e as Error).message}`, { status: 502 });
+
+    const wantStream = (req.headers.get("accept") ?? "").includes("text/event-stream");
+    if (!wantStream) {
+      try {
+        const note = await aiNotes.getNote(ch);
+        return Response.json({ char: ch, note });
+      } catch (e) {
+        return new Response(`ai note error: ${(e as Error).message}`, { status: 502 });
+      }
     }
+
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream({
+      async start(controller) {
+        const send = (event: string, data: unknown) => {
+          controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+        };
+        try {
+          await aiNotes!.streamNote(ch, (chunk) => send("chunk", { text: chunk }));
+          send("done", { ok: true });
+        } catch (e) {
+          send("error", { message: (e as Error).message });
+        } finally {
+          controller.close();
+        }
+      },
+    });
+    return new Response(stream, {
+      headers: {
+        "Content-Type": "text/event-stream",
+        "Cache-Control": "no-cache",
+        Connection: "keep-alive",
+      },
+    });
   }
 
   if (method === "GET" && path.startsWith("/api/char-data/")) {
