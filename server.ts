@@ -61,7 +61,7 @@ async function handle(req: Request): Promise<Response> {
     return Response.json({ code: room.code });
   }
 
-  const roomMatch = path.match(/^\/api\/rooms\/(\d{6})(\/(events|set))?$/);
+  const roomMatch = path.match(/^\/api\/rooms\/(\d{6})(\/(events|set|join))?$/);
   if (roomMatch) {
     const code = roomMatch[1];
     const sub = roomMatch[3];
@@ -69,7 +69,7 @@ async function handle(req: Request): Promise<Response> {
     if (!room) return new Response("room not found", { status: 404 });
 
     if (!sub && method === "GET") {
-      return Response.json({ code: room.code, word: room.word, recent: room.recent });
+      return Response.json({ code: room.code, word: room.word, recent: room.recent, paired: room.paired });
     }
 
     if (sub === "events" && method === "GET") {
@@ -78,7 +78,7 @@ async function handle(req: Request): Promise<Response> {
       store.touch(code);
       queueMicrotask(() => {
         const latest = store.get(code);
-        if (latest) bus.broadcast({ word: latest.word, recent: latest.recent });
+        if (latest) bus.broadcast({ word: latest.word, recent: latest.recent, paired: latest.paired });
       });
       return res;
     }
@@ -88,8 +88,15 @@ async function handle(req: Request): Promise<Response> {
       const ch = firstHanChar(typeof body.word === "string" ? body.word : "");
       if (!ch) return new Response("请输入汉字", { status: 400 });
       const updated = store.setWord(code, ch);
-      busFor(code).broadcast({ word: updated.word, recent: updated.recent });
+      busFor(code).broadcast({ word: updated.word, recent: updated.recent, paired: updated.paired });
       return Response.json({ ok: true, word: ch });
+    }
+
+    if (sub === "join" && method === "POST") {
+      const updated = store.markPaired(code);
+      if (!updated) return new Response("room not found", { status: 404 });
+      busFor(code).broadcast({ word: updated.word, recent: updated.recent, paired: updated.paired });
+      return Response.json({ ok: true });
     }
   }
 

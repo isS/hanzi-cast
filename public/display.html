@@ -48,6 +48,23 @@
   }
   #waiting .sub { color: var(--muted); font-size: 18px; margin-top: 36px; letter-spacing: 0.02em; }
 
+  /* LINKED — paired but waiting for first word */
+  #linked { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; }
+  #linked .check {
+    width: 96px; height: 96px; border-radius: 50%;
+    background: #34c759; color: #fff;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 56px; line-height: 1;
+    animation: pop 0.4s ease-out;
+  }
+  @keyframes pop {
+    0%   { transform: scale(0.5); opacity: 0; }
+    60%  { transform: scale(1.1); opacity: 1; }
+    100% { transform: scale(1); opacity: 1; }
+  }
+  #linked .title { font-size: 28px; color: var(--ink); margin-top: 28px; font-weight: 500; }
+  #linked .sub   { color: var(--muted); font-size: 18px; margin-top: 12px; }
+
   /* READY */
   #ready { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; padding: 40px 24px; box-sizing: border-box; }
   #stage { width: min(58vh, 70vw); height: min(58vh, 70vw); }
@@ -121,6 +138,12 @@
     <div class="sub">等待手机输入此码…</div>
   </div>
 
+  <div id="linked">
+    <div class="check">✓</div>
+    <div class="title">手机已连接</div>
+    <div class="sub">等待第一个字…</div>
+  </div>
+
   <div id="ready">
     <div id="stage"></div>
     <div id="pinyin"></div>
@@ -159,6 +182,7 @@
 
     const $ = (id) => document.getElementById(id);
     const waitingEl = $("waiting");
+    const linkedEl = $("linked");
     const readyEl = $("ready");
     const stageEl = $("stage");
     const pinyinEl = $("pinyin");
@@ -206,12 +230,21 @@
     function showWaiting(code) {
       renderDigits(code);
       waitingEl.style.display = "flex";
+      linkedEl.style.display = "none";
+      readyEl.style.display = "none";
+      hintEl.style.display = "none";
+    }
+
+    function showLinked() {
+      waitingEl.style.display = "none";
+      linkedEl.style.display = "flex";
       readyEl.style.display = "none";
       hintEl.style.display = "none";
     }
 
     function showReady() {
       waitingEl.style.display = "none";
+      linkedEl.style.display = "none";
       readyEl.style.display = "flex";
       hintEl.style.display = "block";
     }
@@ -280,7 +313,7 @@
         return;
       }
       // 没有精选 ai 字段，去服务端动态生成
-      aiTextEl.textContent = "AI 在为「" + char + "」写一句贴士…（可能要等约 1 分钟，请耐心一点）";
+      aiTextEl.textContent = "AI 在想…";
       aiNoteEl.style.display = "block";
       const dynamic = await fetchDynamicAiNote(char);
       if (currentChar !== char) return; // 用户已经切到下一个字了
@@ -328,6 +361,8 @@
         if (msg.word) {
           showReady();
           if (msg.word !== currentChar) render(msg.word);
+        } else if (msg.paired) {
+          showLinked();
         }
       };
     }
@@ -341,6 +376,8 @@
           if (room.word) {
             showReady();
             await render(room.word);
+          } else if (room.paired) {
+            showLinked();
           } else {
             showWaiting(stored);
           }

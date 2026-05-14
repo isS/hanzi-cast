@@ -140,6 +140,7 @@
       localStorage.setItem(KEY, code);
       showControlling();
       connect();
+      fetch(`/api/rooms/${code}/join`, { method: "POST" }).catch(() => {});
       return true;
     }
 

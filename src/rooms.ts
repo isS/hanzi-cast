@@ -7,6 +7,7 @@ export interface RoomSnapshot {
   code: string;
   word: string | null;
   recent: string[];
+  paired: boolean;
   createdAt: number;
   lastActiveAt: number;
 }
@@ -15,6 +16,7 @@ interface InternalRoom {
   code: string;
   word: string | null;
   recentChars: RecentChars;
+  paired: boolean;
   createdAt: number;
   lastActiveAt: number;
 }
@@ -46,6 +48,7 @@ export class RoomStore {
       code,
       word: null,
       recentChars,
+      paired: false,
       createdAt: now,
       lastActiveAt: now,
     });
@@ -65,6 +68,16 @@ export class RoomStore {
     room.lastActiveAt = Date.now();
     this.persist();
     return this.snapshot(code)!;
+  }
+
+  markPaired(code: string): RoomSnapshot | undefined {
+    const room = this.rooms.get(code);
+    if (!room) return undefined;
+    const changed = !room.paired;
+    room.paired = true;
+    room.lastActiveAt = Date.now();
+    if (changed) this.persist();
+    return this.snapshot(code);
   }
 
   touch(code: string): void {
@@ -94,6 +107,7 @@ export class RoomStore {
       code: room.code,
       word: room.word,
       recent: room.recentChars.list(),
+      paired: room.paired,
       createdAt: room.createdAt,
       lastActiveAt: room.lastActiveAt,
     };
@@ -103,7 +117,7 @@ export class RoomStore {
     if (!existsSync(this.dataFile)) return;
     try {
       const raw = JSON.parse(readFileSync(this.dataFile, "utf8")) as {
-        rooms?: RoomSnapshot[];
+        rooms?: Array<Partial<RoomSnapshot> & { code: string; recent: string[]; word: string | null; createdAt: number; lastActiveAt: number }>;
       };
       const now = Date.now();
       for (const r of raw.rooms ?? []) {
@@ -116,6 +130,7 @@ export class RoomStore {
           code: r.code,
           word: r.word,
           recentChars,
+          paired: r.paired ?? false,
           createdAt: r.createdAt,
           lastActiveAt: r.lastActiveAt,
         });
@@ -133,6 +148,7 @@ export class RoomStore {
           code: r.code,
           word: r.word,
           recent: r.recentChars.list(),
+          paired: r.paired,
           createdAt: r.createdAt,
           lastActiveAt: r.lastActiveAt,
         })),
