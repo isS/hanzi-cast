@@ -71,19 +71,15 @@
     position: relative;
     width: min(52vh, 62vw); height: min(52vh, 62vw);
   }
-  /* 田字格 background */
-  #grid {
-    position: absolute; inset: 0;
-    border: 2px solid #d8d8e0; box-sizing: border-box; border-radius: 4px;
+  /* 米字格：外框 + 十字 + 对角虚线 */
+  #grid-svg {
+    position: absolute; inset: 0; width: 100%; height: 100%;
     pointer-events: none;
   }
-  #grid::before {
-    content: ""; position: absolute; top: 0; bottom: 0; left: 50%;
-    border-left: 1.5px dashed #d8d8e0;
-  }
-  #grid::after {
-    content: ""; position: absolute; left: 0; right: 0; top: 50%;
-    border-top: 1.5px dashed #d8d8e0;
+  #stroke-count {
+    position: absolute; top: 6px; right: 10px;
+    font-size: 13px; color: #b8b8c0; user-select: none; pointer-events: none;
+    font-feature-settings: "tnum";
   }
   #stage {
     position: absolute; inset: 0;
@@ -178,7 +174,14 @@
 
   <div id="ready">
     <div id="stage-wrap">
-      <div id="grid"></div>
+      <svg id="grid-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
+        <rect x="0.5" y="0.5" width="99" height="99" fill="none" stroke="#d8d8e0" stroke-width="0.8" rx="1.5"/>
+        <line x1="50" y1="0.5" x2="50" y2="99.5" stroke="#d8d8e0" stroke-width="0.4" stroke-dasharray="1.6 1.6"/>
+        <line x1="0.5" y1="50" x2="99.5" y2="50" stroke="#d8d8e0" stroke-width="0.4" stroke-dasharray="1.6 1.6"/>
+        <line x1="0.5" y1="0.5" x2="99.5" y2="99.5" stroke="#d8d8e0" stroke-width="0.4" stroke-dasharray="1.6 1.6"/>
+        <line x1="99.5" y1="0.5" x2="0.5" y2="99.5" stroke="#d8d8e0" stroke-width="0.4" stroke-dasharray="1.6 1.6"/>
+      </svg>
+      <div id="stroke-count"></div>
       <div id="stage"></div>
     </div>
     <div id="pinyin"></div>
@@ -210,8 +213,76 @@
   </div>
 
   <script type="module">
-    import HanziWriter from "https://cdn.jsdelivr.net/npm/hanzi-writer@3.7/+esm";
     import { pinyin as toPinyin } from "https://cdn.jsdelivr.net/npm/pinyin-pro@3/+esm";
+
+    // —— 硬笔风格渲染器 ——
+    // 用 hanzi-writer-data 里的 medians（每笔中心线）做均匀宽度的笔画动画，
+    // 配合背景里的灰色 outline（来自 strokes，毛笔填充路径）做"描红"提示。
+    // hanzi-writer-data 坐标约定：viewBox 0..1024，但 y 轴方向反转，所以加 translate+scale 翻转。
+    const SVG_NS = "http://www.w3.org/2000/svg";
+    const HW_TRANSFORM = "translate(0, 900) scale(1, -1)";
+
+    function renderHardPen(stageEl, charData, opts) {
+      const {
+        strokeColor = "#1d1d1f",
+        radicalColor = "#d92020",
+        outlineColor = "#ededf0",
+        strokeWidth = 36,
+        strokeAnimMs = 500,
+        strokeDelayMs = 120,
+      } = opts || {};
+      const rad = new Set(charData.radStrokes || []);
+
+      stageEl.innerHTML = "";
+      const svg = document.createElementNS(SVG_NS, "svg");
+      svg.setAttribute("viewBox", "0 0 1024 1024");
+      svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
+      const g = document.createElementNS(SVG_NS, "g");
+      g.setAttribute("transform", HW_TRANSFORM);
+      svg.appendChild(g);
+
+      // 1) 描红：毛笔风格的轮廓淡灰色填充
+      if (Array.isArray(charData.strokes)) {
+        for (const d of charData.strokes) {
+          const p = document.createElementNS(SVG_NS, "path");
+          p.setAttribute("d", d);
+          p.setAttribute("fill", outlineColor);
+          g.appendChild(p);
+        }
+      }
+
+      // 2) 硬笔：沿 medians 画固定宽度的圆头线
+      const strokes = [];
+      (charData.medians || []).forEach((points, i) => {
+        if (!points || points.length < 2) return;
+        const d = "M " + points.map((pt) => `${pt[0]} ${pt[1]}`).join(" L ");
+        const p = document.createElementNS(SVG_NS, "path");
+        p.setAttribute("d", d);
+        p.setAttribute("fill", "none");
+        p.setAttribute("stroke", rad.has(i) ? radicalColor : strokeColor);
+        p.setAttribute("stroke-width", String(strokeWidth));
+        p.setAttribute("stroke-linecap", "round");
+        p.setAttribute("stroke-linejoin", "round");
+        g.appendChild(p);
+        strokes.push(p);
+      });
+
+      stageEl.appendChild(svg);
+
+      // 3) stroke-dashoffset 动画
+      strokes.forEach((p, i) => {
+        const len = p.getTotalLength();
+        p.style.strokeDasharray = len;
+        p.style.strokeDashoffset = len;
+        // force layout so transition kicks in
+        // eslint-disable-next-line no-unused-expressions
+        p.getBoundingClientRect();
+        p.style.transition = `stroke-dashoffset ${strokeAnimMs}ms linear`;
+        setTimeout(() => { p.style.strokeDashoffset = "0"; }, i * (strokeAnimMs + strokeDelayMs));
+      });
+
+      return { strokeCount: strokes.length };
+    }
 
     const ROOM_KEY = "hwp.display.room";
     const SETTINGS_KEY = "hwp.display.settings";
@@ -233,7 +304,6 @@
     const overlayEl = $("settings-overlay");
 
     let currentChar = null;
-    let writer = null;
     let es = null;
     let extrasCache = null;
     let settings = loadSettings();
@@ -410,29 +480,25 @@
     async function render(char) {
       currentChar = char;
       stageEl.innerHTML = "";
+      $("stroke-count").textContent = "";
       const extras = await getExtras(char);
       applyExtras(char, extras);
+
+      let charData;
       try {
-        writer = HanziWriter.create(stageEl, char, {
-          width: stageEl.clientWidth,
-          height: stageEl.clientHeight,
-          padding: 5,
-          showOutline: true,
-          strokeAnimationSpeed: 1,
-          delayBetweenStrokes: 100,
-          charDataLoader: async (c) => {
-            const res = await fetch(`/api/char-data/${encodeURIComponent(c)}`);
-            if (!res.ok) {
-              stageEl.innerHTML = `<div style="color:#999;font-size:32px;text-align:center;line-height:${stageEl.clientHeight}px">未找到「${c}」的笔画数据</div>`;
-              throw new Error("no data");
-            }
-            return res.json();
-          },
-        });
-        writer.animateCharacter();
+        const res = await fetch(`/api/char-data/${encodeURIComponent(char)}`);
+        if (!res.ok) {
+          stageEl.innerHTML = `<div style="color:#999;font-size:32px;text-align:center;line-height:${stageEl.clientHeight}px;width:100%">未找到「${char}」的笔画数据</div>`;
+          return;
+        }
+        charData = await res.json();
       } catch {
-        // already shown in loader
+        stageEl.innerHTML = `<div style="color:#999;font-size:32px;text-align:center;line-height:${stageEl.clientHeight}px;width:100%">网络错误</div>`;
+        return;
       }
+
+      const { strokeCount } = renderHardPen(stageEl, charData, {});
+      $("stroke-count").textContent = `${strokeCount} 笔`;
     }
 
     function connect(code) {
