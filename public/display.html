@@ -71,8 +71,8 @@
     position: relative;
     width: min(52vh, 62vw); height: min(52vh, 62vw);
   }
-  /* 米字格：外框 + 十字 + 对角虚线 */
-  #grid-svg {
+  /* 米字格 / 田字格 */
+  .grid {
     position: absolute; inset: 0; width: 100%; height: 100%;
     pointer-events: none;
   }
@@ -85,6 +85,8 @@
     position: absolute; inset: 0;
   }
   #stage svg { width: 100%; height: 100%; }
+  body:not(.show-stroke-num) #stage .stroke-num { display: none; }
+  body:not(.show-start-dot) #stage .start-dot { display: none; }
 
   #pinyin { margin-top: 8px; font-size: 26px; color: var(--muted); letter-spacing: 0.05em; min-height: 32px; font-feature-settings: "tnum"; }
   #words { margin-top: 8px; font-size: 22px; color: #555; min-height: 28px; }
@@ -139,6 +141,9 @@
   }
   .switch input:checked + .slider { background: #34c759; }
   .switch input:checked + .slider::before { transform: translateX(20px); }
+  .seg { display: inline-flex; background: #ececf0; border-radius: 8px; padding: 2px; }
+  .seg-btn { background: transparent; border: 0; padding: 6px 12px; font-size: 13px; color: #555; border-radius: 6px; cursor: pointer; }
+  .seg-btn.active { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,0.06); }
   #settings-close {
     background: none; border: 0; font-size: 26px; color: var(--muted); cursor: pointer;
     float: right; margin: -10px -12px 0 0; padding: 4px 10px;
@@ -174,12 +179,17 @@
 
   <div id="ready">
     <div id="stage-wrap">
-      <svg id="grid-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
+      <svg id="grid-mi" class="grid" viewBox="0 0 100 100" preserveAspectRatio="none">
         <rect x="0.5" y="0.5" width="99" height="99" fill="none" stroke="#d8d8e0" stroke-width="0.8" rx="1.5"/>
         <line x1="50" y1="0.5" x2="50" y2="99.5" stroke="#d8d8e0" stroke-width="0.4" stroke-dasharray="1.6 1.6"/>
         <line x1="0.5" y1="50" x2="99.5" y2="50" stroke="#d8d8e0" stroke-width="0.4" stroke-dasharray="1.6 1.6"/>
         <line x1="0.5" y1="0.5" x2="99.5" y2="99.5" stroke="#d8d8e0" stroke-width="0.4" stroke-dasharray="1.6 1.6"/>
         <line x1="99.5" y1="0.5" x2="0.5" y2="99.5" stroke="#d8d8e0" stroke-width="0.4" stroke-dasharray="1.6 1.6"/>
+      </svg>
+      <svg id="grid-tian" class="grid" viewBox="0 0 100 100" preserveAspectRatio="none" style="display:none">
+        <rect x="0.5" y="0.5" width="99" height="99" fill="none" stroke="#d8d8e0" stroke-width="0.8" rx="1.5"/>
+        <line x1="50" y1="0.5" x2="50" y2="99.5" stroke="#d8d8e0" stroke-width="0.4" stroke-dasharray="1.6 1.6"/>
+        <line x1="0.5" y1="50" x2="99.5" y2="50" stroke="#d8d8e0" stroke-width="0.4" stroke-dasharray="1.6 1.6"/>
       </svg>
       <div id="stroke-count"></div>
       <div id="stage"></div>
@@ -208,6 +218,21 @@
       <label class="toggle-row">
         <span>AI 小贴士 <span class="meta">默认关</span></span>
         <span class="switch"><input type="checkbox" id="set-ai"/><span class="slider"></span></span>
+      </label>
+      <div class="toggle-row">
+        <span>网格</span>
+        <span class="seg">
+          <button class="seg-btn" data-grid="mi">米字格</button>
+          <button class="seg-btn" data-grid="tian">田字格</button>
+        </span>
+      </div>
+      <label class="toggle-row">
+        <span>笔顺号</span>
+        <span class="switch"><input type="checkbox" id="set-stroke-num"/><span class="slider"></span></span>
+      </label>
+      <label class="toggle-row">
+        <span>起笔点 <span class="meta">楷书入笔提示</span></span>
+        <span class="switch"><input type="checkbox" id="set-start-dot"/><span class="slider"></span></span>
       </label>
     </div>
   </div>
@@ -253,6 +278,7 @@
 
       // 2) 硬笔：沿 medians 画固定宽度的圆头线
       const strokes = [];
+      const startPoints = [];
       (charData.medians || []).forEach((points, i) => {
         if (!points || points.length < 2) return;
         const d = "M " + points.map((pt) => `${pt[0]} ${pt[1]}`).join(" L ");
@@ -265,28 +291,69 @@
         p.setAttribute("stroke-linejoin", "round");
         g.appendChild(p);
         strokes.push(p);
+        startPoints.push(points[0]);
+      });
+
+      // 3) 起笔点 (楷书入笔提示) — 默认渲染但 CSS 可控显隐
+      const startDots = [];
+      startPoints.forEach((pt) => {
+        const c = document.createElementNS(SVG_NS, "circle");
+        c.setAttribute("cx", pt[0]); c.setAttribute("cy", pt[1]);
+        c.setAttribute("r", "26");
+        c.setAttribute("fill", "#e02020");
+        c.setAttribute("class", "start-dot");
+        c.style.opacity = "0";
+        g.appendChild(c);
+        startDots.push(c);
+      });
+
+      // 4) 笔顺号 — 渲染在起笔点附近，CSS 可控显隐
+      const strokeNums = [];
+      startPoints.forEach((pt, i) => {
+        // 序号放在起笔右上方一点
+        const nx = pt[0] + 60;
+        const ny = pt[1] + 60;
+        const t = document.createElementNS(SVG_NS, "text");
+        t.setAttribute("x", nx); t.setAttribute("y", ny);
+        // 翻转回正常文本方向（外层 transform 已经 scale(1,-1)，里面文本需要再翻一次）
+        t.setAttribute("transform", `translate(${nx} ${ny}) scale(1 -1) translate(${-nx} ${-ny})`);
+        t.setAttribute("text-anchor", "middle");
+        t.setAttribute("dominant-baseline", "central");
+        t.setAttribute("font-size", "70");
+        t.setAttribute("font-weight", "600");
+        t.setAttribute("fill", "#1677ff");
+        t.setAttribute("class", "stroke-num");
+        t.style.opacity = "0";
+        t.textContent = String(i + 1);
+        g.appendChild(t);
+        strokeNums.push(t);
       });
 
       stageEl.appendChild(svg);
 
-      // 3) stroke-dashoffset 动画
+      // 5) stroke-dashoffset 动画 + 序号/起笔点同步出现
       strokes.forEach((p, i) => {
         const len = p.getTotalLength();
         p.style.strokeDasharray = len;
         p.style.strokeDashoffset = len;
-        // force layout so transition kicks in
-        // eslint-disable-next-line no-unused-expressions
         p.getBoundingClientRect();
         p.style.transition = `stroke-dashoffset ${strokeAnimMs}ms linear`;
-        setTimeout(() => { p.style.strokeDashoffset = "0"; }, i * (strokeAnimMs + strokeDelayMs));
+        const fireAt = i * (strokeAnimMs + strokeDelayMs);
+        setTimeout(() => { p.style.strokeDashoffset = "0"; }, fireAt);
+        setTimeout(() => {
+          startDots[i].style.transition = "opacity 200ms";
+          strokeNums[i].style.transition = "opacity 200ms";
+          startDots[i].style.opacity = "";
+          strokeNums[i].style.opacity = "";
+        }, fireAt);
       });
 
-      return { strokeCount: strokes.length };
+      return { strokeCount: strokes.length, svg };
     }
 
     const ROOM_KEY = "hwp.display.room";
     const SETTINGS_KEY = "hwp.display.settings";
-    const DEFAULT_SETTINGS = { pinyin: true, words: true, ai: false };
+    const DEFAULT_SETTINGS = { pinyin: true, words: true, ai: false, grid: "mi", strokeNum: true, startDot: true };
 
     const $ = (id) => document.getElementById(id);
     const waitingEl = $("waiting");
@@ -322,6 +389,20 @@
       $("set-pinyin").checked = settings.pinyin;
       $("set-words").checked = settings.words;
       $("set-ai").checked = settings.ai;
+      $("set-stroke-num").checked = settings.strokeNum;
+      $("set-start-dot").checked = settings.startDot;
+      document.querySelectorAll(".seg-btn").forEach((b) => {
+        b.classList.toggle("active", b.dataset.grid === settings.grid);
+      });
+    }
+
+    function applyGrid() {
+      $("grid-mi").style.display = settings.grid === "mi" ? "" : "none";
+      $("grid-tian").style.display = settings.grid === "tian" ? "" : "none";
+    }
+    function applyAnnotations() {
+      document.body.classList.toggle("show-stroke-num", !!settings.strokeNum);
+      document.body.classList.toggle("show-start-dot", !!settings.startDot);
     }
 
     function formatCode(c) {
@@ -583,6 +664,25 @@
     bindToggle("set-pinyin", "pinyin");
     bindToggle("set-words", "words");
     bindToggle("set-ai", "ai");
+    bindToggle("set-stroke-num", "strokeNum");
+    bindToggle("set-start-dot", "startDot");
+    document.querySelectorAll(".seg-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        settings.grid = b.dataset.grid;
+        saveSettings();
+        syncSettingsUi();
+        applyGrid();
+      });
+    });
+
+    // 初始化样式
+    applyGrid();
+    applyAnnotations();
+
+    // 笔顺号/起笔点开关同步 body class
+    ["set-stroke-num", "set-start-dot"].forEach((id) => {
+      $(id).addEventListener("change", applyAnnotations);
+    });
 
     start();
   </script>
