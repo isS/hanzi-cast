@@ -55,6 +55,9 @@ async function handle(req: Request): Promise<Response> {
   if (method === "GET" && path === "/extras.json") {
     return new Response(Bun.file(join(PUBLIC_DIR, "extras.json")));
   }
+  if (method === "GET" && path === "/wordbook.json") {
+    return new Response(Bun.file(join(PUBLIC_DIR, "wordbook.json")));
+  }
 
   if (method === "POST" && path === "/api/rooms") {
     const room = store.create();

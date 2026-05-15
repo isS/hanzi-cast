@@ -23,6 +23,15 @@
   #recent-label { color: #999; font-size: 13px; margin-bottom: 8px; }
   #recent { display: flex; flex-wrap: wrap; gap: 8px; }
   #recent button { font-size: 28px; padding: 8px 16px; background: #fff; color: #333; border: 1px solid #ddd; border-radius: 8px; }
+  #wordbook-btn { margin-top: 28px; width: 100%; font-size: 15px; padding: 12px; border: 0; border-radius: 8px; background: #fff; color: #1677ff; border: 1px solid #d6e4ff; cursor: pointer; }
+  #wordbook-btn.open { background: #1677ff; color: #fff; border-color: #1677ff; }
+  #wordbook-panel { margin-top: 16px; }
+  .wb-group { margin-bottom: 20px; }
+  .wb-group-title { font-size: 14px; color: #444; font-weight: 600; margin-bottom: 4px; }
+  .wb-group-sub { font-size: 12px; color: #999; margin-bottom: 8px; }
+  .wb-chars { display: grid; grid-template-columns: repeat(auto-fill, minmax(48px, 1fr)); gap: 6px; }
+  .wb-chars button { font-size: 22px; padding: 8px 0; background: #fff; color: #333; border: 1px solid #e3e3e8; border-radius: 8px; cursor: pointer; }
+  .wb-chars button:active { background: #1677ff; color: #fff; border-color: #1677ff; }
 </style>
 </head>
 <body>
@@ -46,6 +55,11 @@
     <div id="status"></div>
     <div id="recent-label">最近用过</div>
     <div id="recent"></div>
+
+    <button id="wordbook-btn" type="button">📖 生字本</button>
+    <div id="wordbook-panel" style="display:none">
+      <div id="wordbook-content"></div>
+    </div>
   </div>
 
   <script type="module">
@@ -168,6 +182,67 @@
       if (ok) {
         inp.value = "";
         inp.focus();
+      }
+    });
+
+    // —— 生字本 ——
+    const wbBtn = document.getElementById("wordbook-btn");
+    const wbPanel = document.getElementById("wordbook-panel");
+    const wbContent = document.getElementById("wordbook-content");
+    let wbLoaded = false;
+
+    async function loadWordbook() {
+      if (wbLoaded) return;
+      try {
+        const r = await fetch("/wordbook.json");
+        const data = await r.json();
+        renderWordbook(data);
+        wbLoaded = true;
+      } catch (e) {
+        wbContent.textContent = "加载失败";
+      }
+    }
+
+    function renderWordbook(data) {
+      wbContent.innerHTML = "";
+      for (const g of data.groups || []) {
+        const wrap = document.createElement("div");
+        wrap.className = "wb-group";
+        const title = document.createElement("div");
+        title.className = "wb-group-title";
+        title.textContent = g.name;
+        wrap.appendChild(title);
+        if (g.subtitle) {
+          const sub = document.createElement("div");
+          sub.className = "wb-group-sub";
+          sub.textContent = g.subtitle;
+          wrap.appendChild(sub);
+        }
+        const grid = document.createElement("div");
+        grid.className = "wb-chars";
+        for (const ch of g.chars || []) {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.textContent = ch;
+          b.addEventListener("click", () => send(ch));
+          grid.appendChild(b);
+        }
+        wrap.appendChild(grid);
+        wbContent.appendChild(wrap);
+      }
+    }
+
+    wbBtn.addEventListener("click", async () => {
+      const open = wbPanel.style.display !== "none";
+      if (open) {
+        wbPanel.style.display = "none";
+        wbBtn.classList.remove("open");
+        wbBtn.textContent = "📖 生字本";
+      } else {
+        await loadWordbook();
+        wbPanel.style.display = "block";
+        wbBtn.classList.add("open");
+        wbBtn.textContent = "📖 收起";
       }
     });
 
