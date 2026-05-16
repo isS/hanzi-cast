@@ -101,6 +101,16 @@
     letter-spacing: 1.5px;
     fill: #1d1d1f;
   }
+  #poly-row {
+    margin-top: 4px; font-size: 13px; color: #999;
+    display: flex; gap: 6px; justify-content: center; align-items: center;
+    letter-spacing: 0.04em; min-height: 18px;
+  }
+  #poly-row .poly-label { color: #b8b8c0; }
+  #poly-row .poly-pin {
+    color: #1677ff; cursor: pointer; padding: 0 4px; border-radius: 4px;
+  }
+  #poly-row .poly-pin.active { background: #eaf2ff; color: #0958d9; }
   #words { margin-top: 8px; font-size: 22px; color: #555; min-height: 28px; }
   #words .sep { color: #ccc; margin: 0 8px; }
 
@@ -276,6 +286,7 @@
         <text id="pinyin-text" x="140" y="40" text-anchor="middle" font-size="40" font-weight="500"></text>
       </svg>
     </div>
+    <div id="poly-row" style="display:none"></div>
     <div id="words"></div>
     <div id="meaning" style="display:none"><span class="tag">意思</span><span class="body"></span></div>
     <div id="example" style="display:none"><span class="tag">例句</span><span class="body"></span></div>
@@ -543,12 +554,28 @@
         }
       }
       const entry = extrasCache[char];
-      if (entry) return entry;
+      if (entry) {
+        // 精选数据可能没带多音字信息，仍补一份
+        return { ...entry, allPy: collectAllPinyin(char) };
+      }
       let py = "";
       try {
         py = toPinyin(char, { toneType: "symbol" });
       } catch { /* fallback empty */ }
-      return { py };
+      return { py, allPy: collectAllPinyin(char) };
+    }
+
+    function collectAllPinyin(char) {
+      try {
+        const all = toPinyin(char, { toneType: "symbol", multiple: true, type: "string" });
+        // pinyin-pro returns space-separated string when multiple:true
+        const list = String(all).split(/\s+/).filter(Boolean);
+        // 去重，保持顺序
+        const seen = new Set();
+        return list.filter((p) => (seen.has(p) ? false : (seen.add(p), true)));
+      } catch {
+        return [];
+      }
     }
 
     const aiNoteMemo = new Map();
@@ -641,10 +668,31 @@
       el.style.display = "block";
     }
 
+    function renderPolyRow(activePy, all) {
+      const row = $("poly-row");
+      if (!Array.isArray(all) || all.length <= 1) { row.style.display = "none"; return; }
+      const otherPins = all.filter((p) => p !== activePy);
+      if (otherPins.length === 0) { row.style.display = "none"; return; }
+      const html = ['<span class="poly-label">多音：</span>'];
+      for (const p of all) {
+        html.push(`<span class="poly-pin${p === activePy ? " active" : ""}" data-py="${p}">${p}</span>`);
+      }
+      row.innerHTML = html.join("");
+      row.style.display = "flex";
+      row.querySelectorAll(".poly-pin").forEach((el) => {
+        el.addEventListener("click", () => {
+          const p = el.dataset.py;
+          $("pinyin-text").textContent = p;
+          row.querySelectorAll(".poly-pin").forEach((x) => x.classList.toggle("active", x.dataset.py === p));
+        });
+      });
+    }
+
     async function applyExtras(char, extras) {
       const pyText = (settings.pinyin && extras.py) ? extras.py : "";
       document.getElementById("pinyin-text").textContent = pyText;
       pinyinEl.style.visibility = pyText ? "visible" : "hidden";
+      renderPolyRow(pyText, settings.pinyin ? extras.allPy : []);
 
       const showWords = settings.words;
       const showAi = settings.ai;
