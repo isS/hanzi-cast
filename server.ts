@@ -178,8 +178,14 @@ async function handle(req: Request): Promise<Response> {
     const wantStream = (req.headers.get("accept") ?? "").includes("text/event-stream");
     if (!wantStream) {
       try {
-        const result = await aiNotes.getNote(ch);
-        return Response.json({ char: ch, words: result.words, note: result.note });
+        const r = await aiNotes.getNote(ch);
+        return Response.json({
+          char: ch,
+          words: r.words,
+          radical: r.radical, structure: r.structure,
+          meaning: r.meaning, example: r.example,
+          note: r.note,
+        });
       } catch (e) {
         return new Response(`ai note error: ${(e as Error).message}`, { status: 502 });
       }
@@ -194,6 +200,9 @@ async function handle(req: Request): Promise<Response> {
         try {
           await aiNotes!.streamNote(ch, {
             onWords: (words) => send("words", { words }),
+            onMeta: (meta) => send("meta", meta),
+            onMeaning: (meaning) => send("meaning", { meaning }),
+            onExample: (example) => send("example", { example }),
             onChunk: (chunk) => send("chunk", { text: chunk }),
           });
           send("done", { ok: true });

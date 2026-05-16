@@ -10,29 +10,39 @@ export interface AiNoteOptions {
   maxTokens?: number;
 }
 
-const SYSTEM_PROMPT = `你是给一年级中国小男孩（7 岁）写汉字小科普的助手。
+const SYSTEM_PROMPT = `你是给一年级中国小学生（7 岁）写汉字卡片的助手。
 
-输入：一个汉字。输出：严格按下面两行格式。
+输入：一个汉字。输出：严格按下面 5 行格式，每行一条，无前缀、无引号、无 JSON、无解释。
 
-第一行：3 个最常见的组词，用「·」分隔。要选最简单常用的（最好是教材或日常生活里能见到的）。例如：舞台·操作台·站台
-第二行：从这 3 个词中挑一个最适合的，写一句让孩子明白这个词跟"AI / 互联网 / 机器人 / 编程"的最新关系的话。30~70 字。要：
-- 明确以"组词1（你挑的那个）"开头作为桥梁
+第 1 行：3 个最常见的组词，用「·」分隔。选最简单常用的（教材或日常生活能见到的）。
+第 2 行：部首字 · 结构。结构必须是这几种之一：独体 / 上下 / 左右 / 上中下 / 左中右 / 半包围 / 全包围 / 品字。例：夕 · 上下。
+第 3 行：一句话释义。≤25 字，用 7 岁孩子能懂的口语，不要字典体（不要"指…""谓…"）。直接讲是什么。
+第 4 行：一句例句。≤20 字，要让该字明显出现在句中，最好用第一行任一组词。
+第 5 行：一句 AI 通识小贴士。30~70 字。要：
+- 以第一行某一组词开头作为桥梁
 - 联系 2024-2026 真实存在的 AI 公司或产品（ChatGPT / Claude / Sora / Veo / Midjourney / Waymo / Tesla Optimus / Figure / NVIDIA / DeepSeek / Qwen / o1 推理 等）
-- 有画面感，不说教
-- 不要"小朋友"之类的称呼
+- 画面感，不说教，不要"小朋友"之类称呼
 
-格式要求：严格只输出两行，无前缀、无引号、无 JSON、无解释。第一行末尾换行后立即开始第二行。
+示例（汉字：梦）：
+做梦·美梦·梦想
+夕 · 上下
+睡觉时脑子里出现的画面。
+昨晚我做了一个甜甜的美梦。
+做梦的画面像 OpenAI 的 Sora 给你生成的视频——你说一句话，它一秒拍出来一个故事。
 
-示例 1（汉字：台）：
-舞台·操作台·站台
-舞台是给演员表演的地方。现在 OpenAI 的 Sora 一秒就能拍出有人在大舞台上跳舞的视频，连服装和灯光都自动配齐。
-
-示例 2（汉字：飞）：
-飞机·飞行·起飞
-飞机起飞前的航线检查越来越多交给 AI 来做。波音用的系统能在几秒里看完几千条仪表数据，比飞行员检查得还快。`;
+示例（汉字：飞）：
+飞机·起飞·飞行
+飞 · 独体
+鸟或东西在空中移动。
+小鸟在天上飞来飞去。
+飞机的自动驾驶越来越靠 AI——波音的系统几秒看完几千条仪表数据，比飞行员还快。`;
 
 interface CacheEntry {
   words: string[];
+  radical?: string;
+  structure?: string;
+  meaning?: string;
+  example?: string;
   note: string;
   generatedAt: number;
   model: string;
@@ -51,11 +61,18 @@ interface CacheFile {
 
 export interface StreamCallbacks {
   onWords: (words: string[]) => void;
+  onMeta?: (meta: { radical?: string; structure?: string }) => void;
+  onMeaning?: (meaning: string) => void;
+  onExample?: (example: string) => void;
   onChunk: (chunk: string) => void;
 }
 
 export interface NoteResult {
   words: string[];
+  radical?: string;
+  structure?: string;
+  meaning?: string;
+  example?: string;
   note: string;
 }
 
@@ -79,13 +96,18 @@ export class AiNoteService {
     return this.saveAndReturn(char, result);
   }
 
-  /** Streaming with separate callbacks for words (line 1) and AI tip chunks (line 2). */
+  /** Streaming: emits words/meta/meaning/example once each, then chunk events for the AI tip. */
   async streamNote(char: string, cb: StreamCallbacks): Promise<NoteResult> {
     const hit = this.cache[char];
     if (hit) {
       cb.onWords(hit.words);
+      if (cb.onMeta && (hit.radical || hit.structure)) {
+        cb.onMeta({ radical: hit.radical, structure: hit.structure });
+      }
+      if (cb.onMeaning && hit.meaning) cb.onMeaning(hit.meaning);
+      if (cb.onExample && hit.example) cb.onExample(hit.example);
       cb.onChunk(hit.note);
-      return { words: hit.words, note: hit.note };
+      return { words: hit.words, radical: hit.radical, structure: hit.structure, meaning: hit.meaning, example: hit.example, note: hit.note };
     }
     const result = await this.generate(char, cb);
     return this.saveAndReturn(char, result);
@@ -94,6 +116,10 @@ export class AiNoteService {
   private saveAndReturn(char: string, result: NoteResult): NoteResult {
     this.cache[char] = {
       words: result.words,
+      radical: result.radical,
+      structure: result.structure,
+      meaning: result.meaning,
+      example: result.example,
       note: result.note,
       generatedAt: Date.now(),
       model: this.opts.model,
@@ -159,29 +185,64 @@ export class AiNoteService {
         return splitResponse(content);
       }
 
-      // streaming: extract first line as words, stream remainder as ai chunks
+      // streaming: parse 5 lines incrementally
+      // line 1: words (·)
+      // line 2: radical · structure
+      // line 3: meaning
+      // line 4: example
+      // line 5+: AI note (streamed as chunks)
       if (!res.body) throw new Error("LLM returned no body for stream");
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
-      let buffer = "";
-      let assembled = "";
-      let wordsEmitted = false;
-      let wordsList: string[] = [];
+      let buffer = "";        // SSE frame buffer
+      let raw = "";           // assembled LLM content
+      let lineIdx = 0;        // 0=words, 1=meta, 2=meaning, 3=example, 4=note
+      let words: string[] = [];
+      let radical: string | undefined;
+      let structure: string | undefined;
+      let meaning: string | undefined;
+      let example: string | undefined;
       let noteAccum = "";
 
-      const tryEmitWords = () => {
-        if (wordsEmitted) return;
-        const nl = assembled.indexOf("\n");
-        if (nl === -1) return;
-        const wordsLine = assembled.slice(0, nl).trim();
-        wordsList = parseWordsLine(wordsLine);
-        cb.onWords(wordsList);
-        wordsEmitted = true;
-        // anything after newline starts the note
-        const rest = assembled.slice(nl + 1);
-        if (rest) {
-          noteAccum += rest;
-          cb.onChunk(rest);
+      const finalizeLine = (text: string) => {
+        const t = text.trim();
+        if (lineIdx === 0) {
+          words = parseWordsLine(t);
+          cb.onWords(words);
+        } else if (lineIdx === 1) {
+          const meta = parseMetaLine(t);
+          radical = meta.radical; structure = meta.structure;
+          if (cb.onMeta && (radical || structure)) cb.onMeta({ radical, structure });
+        } else if (lineIdx === 2) {
+          meaning = t;
+          if (cb.onMeaning && meaning) cb.onMeaning(meaning);
+        } else if (lineIdx === 3) {
+          example = t;
+          if (cb.onExample && example) cb.onExample(example);
+        }
+        lineIdx++;
+      };
+
+      const consume = (piece: string) => {
+        raw += piece;
+        // If we've already started the note line, stream chunks directly
+        if (lineIdx >= 4) {
+          noteAccum += piece;
+          cb.onChunk(piece);
+          return;
+        }
+        // Otherwise scan raw for newlines and finalize lines as they complete
+        while (lineIdx < 4) {
+          const nl = raw.indexOf("\n");
+          if (nl === -1) return;
+          finalizeLine(raw.slice(0, nl));
+          raw = raw.slice(nl + 1);
+          if (lineIdx >= 4 && raw) {
+            // remainder belongs to note line
+            noteAccum += raw;
+            cb.onChunk(raw);
+            raw = "";
+          }
         }
       };
 
@@ -203,14 +264,7 @@ export class AiNoteService {
                 choices?: Array<{ delta?: { content?: string } }>;
               };
               const piece = parsed.choices?.[0]?.delta?.content;
-              if (!piece) continue;
-              if (!wordsEmitted) {
-                assembled += piece;
-                tryEmitWords();
-              } else {
-                noteAccum += piece;
-                cb.onChunk(piece);
-              }
+              if (piece) consume(piece);
             } catch {
               // ignore malformed chunk
             }
@@ -218,19 +272,24 @@ export class AiNoteService {
         }
       }
 
-      // edge case: stream ended without ever seeing newline (LLM put everything on one line)
-      if (!wordsEmitted) {
-        const fallback = splitResponse(assembled);
-        cb.onWords(fallback.words);
-        cb.onChunk(fallback.note);
-        return fallback;
+      // Stream done — handle stragglers: if we never finished line 1 (no newline ever), split the raw text by lines
+      if (lineIdx < 4) {
+        const rest = raw;
+        raw = "";
+        for (const seg of rest.split("\n")) {
+          if (lineIdx < 4) finalizeLine(seg);
+          else { noteAccum += (noteAccum ? "\n" : "") + seg; cb.onChunk(seg); }
+        }
       }
 
-      const trimmed = noteAccum.trim();
-      if (!trimmed) {
-        return { words: wordsList, note: "" };
-      }
-      return { words: wordsList, note: trimmed };
+      return {
+        words,
+        radical,
+        structure,
+        meaning,
+        example,
+        note: noteAccum.trim(),
+      };
     } finally {
       clearTimeout(timeout);
     }
@@ -243,11 +302,16 @@ export class AiNoteService {
       const incoming = raw.notes ?? {};
       // backward compat: old entries had only `note` field; default `words` to []
       for (const [k, v] of Object.entries(incoming)) {
+        const e = v as CacheEntry;
         this.cache[k] = {
-          words: Array.isArray((v as CacheEntry).words) ? (v as CacheEntry).words : [],
-          note: (v as CacheEntry).note ?? "",
-          generatedAt: (v as CacheEntry).generatedAt ?? 0,
-          model: (v as CacheEntry).model ?? "",
+          words: Array.isArray(e.words) ? e.words : [],
+          radical: e.radical,
+          structure: e.structure,
+          meaning: e.meaning,
+          example: e.example,
+          note: e.note ?? "",
+          generatedAt: e.generatedAt ?? 0,
+          model: e.model ?? "",
         };
       }
       if (Array.isArray(raw.rejected)) this.rejected = raw.rejected;
@@ -276,14 +340,16 @@ function parseWordsLine(line: string): string[] {
 }
 
 function splitResponse(text: string): NoteResult {
-  const trimmed = text.trim();
-  const nl = trimmed.indexOf("\n");
-  if (nl === -1) {
-    // No newline — treat whole thing as note, no words
-    return { words: [], note: trimmed };
-  }
-  return {
-    words: parseWordsLine(trimmed.slice(0, nl)),
-    note: trimmed.slice(nl + 1).trim(),
-  };
+  const lines = text.split("\n").map((l) => l.trim());
+  const words = parseWordsLine(lines[0] || "");
+  const meta = parseMetaLine(lines[1] || "");
+  const meaning = lines[2] || undefined;
+  const example = lines[3] || undefined;
+  const note = lines.slice(4).join("\n").trim();
+  return { words, radical: meta.radical, structure: meta.structure, meaning, example, note };
+}
+
+function parseMetaLine(line: string): { radical?: string; structure?: string } {
+  const parts = line.split(/[·•・\s|,，]+/).map((s) => s.trim()).filter(Boolean);
+  return { radical: parts[0], structure: parts[1] };
 }
