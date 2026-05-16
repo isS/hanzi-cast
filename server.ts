@@ -163,6 +163,13 @@ async function handle(req: Request): Promise<Response> {
     }
   }
 
+  if (method === "POST" && path.startsWith("/api/ai-note/") && path.endsWith("/reject")) {
+    if (!aiNotes) return new Response("ai note disabled", { status: 503 });
+    const ch = decodeURIComponent(path.slice("/api/ai-note/".length, path.length - "/reject".length));
+    if (!/^\p{Script=Han}$/u.test(ch)) return new Response("expect a single han char", { status: 400 });
+    return Response.json(aiNotes.rejectNote(ch));
+  }
+
   if (method === "GET" && path.startsWith("/api/ai-note/")) {
     if (!aiNotes) return new Response("ai note disabled", { status: 503 });
     const ch = decodeURIComponent(path.slice("/api/ai-note/".length));

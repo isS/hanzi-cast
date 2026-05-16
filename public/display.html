@@ -107,6 +107,13 @@
   #ai-note .ai-body.streaming::after {
     content: "▍"; color: #999; margin-left: 2px; animation: blink 1s steps(1) infinite;
   }
+  #ai-reject {
+    position: absolute; top: 10px; right: 10px;
+    background: none; border: 0; color: #ccc; font-size: 14px;
+    cursor: pointer; padding: 4px 6px; line-height: 1;
+  }
+  #ai-reject:hover { color: #888; }
+  #ai-reject.rejected { color: #ff8800; }
   @keyframes blink { 50% { opacity: 0; } }
   #hint { position: fixed; bottom: 14px; left: 0; right: 0; text-align: center; color: #bbb; font-size: 14px; }
 
@@ -229,6 +236,7 @@
     <div id="pinyin"></div>
     <div id="words"></div>
     <div id="ai-note">
+      <button id="ai-reject" title="不喜欢这条，下次换一种">👎</button>
       <div class="ai-body"></div>
     </div>
   </div>
@@ -821,6 +829,27 @@
     });
     pickInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter") pickSubmit.click();
+    });
+
+    // —— 👎 不喜欢这条 AI 贴士 ——
+    const aiRejectBtn = $("ai-reject");
+    aiRejectBtn.addEventListener("click", async () => {
+      const ch = currentChar;
+      if (!ch) return;
+      aiRejectBtn.classList.add("rejected");
+      aiRejectBtn.disabled = true;
+      try {
+        await fetch(`/api/ai-note/${encodeURIComponent(ch)}/reject`, { method: "POST" });
+        aiNoteMemo.delete(ch);  // 前端内存缓存也丢
+        if (currentChar === ch) {
+          const extras = await getExtras(ch);
+          applyExtras(ch, extras);
+        }
+      } catch {}
+      setTimeout(() => {
+        aiRejectBtn.classList.remove("rejected");
+        aiRejectBtn.disabled = false;
+      }, 1000);
     });
 
     start();

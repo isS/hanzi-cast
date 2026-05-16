@@ -38,8 +38,15 @@ interface CacheEntry {
   model: string;
 }
 
+interface RejectedEntry {
+  char: string;
+  note: string;
+  rejectedAt: number;
+}
+
 interface CacheFile {
   notes: Record<string, CacheEntry>;
+  rejected?: RejectedEntry[];
 }
 
 export interface StreamCallbacks {
@@ -54,6 +61,7 @@ export interface NoteResult {
 
 export class AiNoteService {
   private cache: Record<string, CacheEntry> = {};
+  private rejected: RejectedEntry[] = [];
   private readonly hardTimeoutMs: number;
   private readonly maxTokens: number;
 
@@ -94,6 +102,26 @@ export class AiNoteService {
     return result;
   }
 
+  /** Mark current cached note for `char` as rejected. Next call will regenerate, with prior bad samples shown in prompt. */
+  rejectNote(char: string): { ok: true; rejectedCount: number } {
+    const hit = this.cache[char];
+    if (hit && hit.note) {
+      this.rejected.unshift({ char, note: hit.note, rejectedAt: Date.now() });
+      this.rejected = this.rejected.slice(0, 30);
+      delete this.cache[char];
+      this.persist();
+    }
+    return { ok: true, rejectedCount: this.rejected.length };
+  }
+
+  private buildSystemPrompt(): string {
+    if (this.rejected.length === 0) return SYSTEM_PROMPT;
+    const samples = this.rejected.slice(0, 5)
+      .map((r) => `- 「${r.char}」 → ${r.note}`)
+      .join("\n");
+    return `${SYSTEM_PROMPT}\n\n以下是家长标记为"不合适"的过往示例，请避免类似风格 / 暴力 / 政治敏感 / 难懂的术语堆砌：\n${samples}`;
+  }
+
   private async generate(char: string, cb: StreamCallbacks | undefined): Promise<NoteResult> {
     const url = `${this.opts.baseUrl.replace(/\/$/, "")}/chat/completions`;
     const controller = new AbortController();
@@ -110,7 +138,7 @@ export class AiNoteService {
         body: JSON.stringify({
           model: this.opts.model,
           messages: [
-            { role: "system", content: SYSTEM_PROMPT },
+            { role: "system", content: this.buildSystemPrompt() },
             { role: "user", content: `汉字：${char}` },
           ],
           temperature: 0.7,
@@ -222,6 +250,7 @@ export class AiNoteService {
           model: (v as CacheEntry).model ?? "",
         };
       }
+      if (Array.isArray(raw.rejected)) this.rejected = raw.rejected;
     } catch (e) {
       console.error("Failed to load ai-notes cache:", (e as Error).message);
     }
@@ -230,7 +259,7 @@ export class AiNoteService {
   private persist(): void {
     try {
       mkdirSync(dirname(this.opts.cacheFile), { recursive: true });
-      const data: CacheFile = { notes: this.cache };
+      const data: CacheFile = { notes: this.cache, rejected: this.rejected };
       writeFileSync(this.opts.cacheFile, JSON.stringify(data, null, 2));
     } catch (e) {
       console.error("Failed to persist ai-notes cache:", (e as Error).message);
