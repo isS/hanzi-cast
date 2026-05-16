@@ -241,9 +241,11 @@
     </div>
   </div>
 
+  <script src="/vendor/hanzi-writer.min.js"></script>
+  <script src="/vendor/pinyin-pro.min.js"></script>
   <script type="module">
-    import HanziWriter from "https://cdn.jsdelivr.net/npm/hanzi-writer@3.7/+esm";
-    import { pinyin as toPinyin } from "https://cdn.jsdelivr.net/npm/pinyin-pro@3/+esm";
+    const toPinyin = window.pinyinPro.pinyin;
+    // HanziWriter 来自 vendor/hanzi-writer.min.js 的全局 var
 
     // —— 楷书渲染器 ——
     // 用 hanzi-writer 渲染真正的楷书笔锋（起笔顿、行笔粗细变化、收笔出锋），

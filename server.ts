@@ -6,14 +6,17 @@ import { SSEBroadcaster } from "./src/sse.ts";
 import { RoomStore } from "./src/rooms.ts";
 import { config } from "./src/config.ts";
 import { AiNoteService } from "./src/aiNote.ts";
+import { StudyStore } from "./src/study.ts";
 
 const ROOT = import.meta.dir;
 const PUBLIC_DIR = join(ROOT, "public");
 const CACHE_DIR = join(ROOT, "cache");
 const DATA_FILE = join(ROOT, "data", "rooms.json");
 const AI_NOTES_FILE = join(ROOT, "data", "ai-notes.json");
+const STUDY_FILE = join(ROOT, "data", "study.json");
 
 const store = new RoomStore({ ttlMs: config.roomTtlMs, dataFile: DATA_FILE });
+const study = new StudyStore({ dataFile: STUDY_FILE });
 const buses = new Map<string, SSEBroadcaster>();
 
 const LLM_API_KEY = process.env.LLM_API_KEY;
@@ -58,10 +61,50 @@ async function handle(req: Request): Promise<Response> {
   if (method === "GET" && path === "/wordbook.json") {
     return new Response(Bun.file(join(PUBLIC_DIR, "wordbook.json")));
   }
+  if (method === "GET" && path.startsWith("/vendor/")) {
+    const rel = path.slice("/vendor/".length);
+    if (rel.includes("..") || rel.includes("/")) return new Response("not found", { status: 404 });
+    return new Response(Bun.file(join(PUBLIC_DIR, "vendor", rel)));
+  }
 
   if (method === "POST" && path === "/api/rooms") {
     const room = store.create();
     return Response.json({ code: room.code });
+  }
+
+  if (method === "POST" && path === "/api/profiles") {
+    const body = (await req.json().catch(() => ({}))) as { profileId?: unknown };
+    if (typeof body.profileId !== "string") return new Response("请输入学习账号", { status: 400 });
+    try {
+      return Response.json(study.ensureProfile(body.profileId));
+    } catch (e) {
+      return new Response((e as Error).message, { status: 400 });
+    }
+  }
+
+  const profileMatch = path.match(/^\/api\/profiles\/([^/]+)(\/master)?$/);
+  if (profileMatch) {
+    const profileId = decodeURIComponent(profileMatch[1]);
+    const sub = profileMatch[2];
+
+    if (!sub && method === "GET") {
+      try {
+        return Response.json(study.ensureProfile(profileId));
+      } catch (e) {
+        return new Response((e as Error).message, { status: 400 });
+      }
+    }
+
+    if (sub === "/master" && method === "POST") {
+      const body = (await req.json().catch(() => ({}))) as { word?: unknown };
+      const ch = firstHanChar(typeof body.word === "string" ? body.word : "");
+      if (!ch) return new Response("请输入汉字", { status: 400 });
+      try {
+        return Response.json(study.markMastered(profileId, ch));
+      } catch (e) {
+        return new Response((e as Error).message, { status: 400 });
+      }
+    }
   }
 
   const roomMatch = path.match(/^\/api\/rooms\/(\d{6})(\/(events|set|join))?$/);
@@ -87,19 +130,36 @@ async function handle(req: Request): Promise<Response> {
     }
 
     if (sub === "set" && method === "POST") {
-      const body = (await req.json().catch(() => ({}))) as { word?: unknown };
+      const body = (await req.json().catch(() => ({}))) as { word?: unknown; profileId?: unknown };
       const ch = firstHanChar(typeof body.word === "string" ? body.word : "");
       if (!ch) return new Response("请输入汉字", { status: 400 });
+      let profile = null;
+      if (typeof body.profileId === "string" && body.profileId.trim()) {
+        try {
+          profile = study.recordLearned(body.profileId, ch);
+        } catch (e) {
+          return new Response((e as Error).message, { status: 400 });
+        }
+      }
       const updated = store.setWord(code, ch);
       busFor(code).broadcast({ word: updated.word, recent: updated.recent, paired: updated.paired });
-      return Response.json({ ok: true, word: ch });
+      return Response.json({ ok: true, word: ch, profile });
     }
 
     if (sub === "join" && method === "POST") {
+      const body = (await req.json().catch(() => ({}))) as { profileId?: unknown };
+      let profile = null;
+      if (typeof body.profileId === "string" && body.profileId.trim()) {
+        try {
+          profile = study.bindRoom(body.profileId, code);
+        } catch (e) {
+          return new Response((e as Error).message, { status: 400 });
+        }
+      }
       const updated = store.markPaired(code);
       if (!updated) return new Response("room not found", { status: 404 });
       busFor(code).broadcast({ word: updated.word, recent: updated.recent, paired: updated.paired });
-      return Response.json({ ok: true });
+      return Response.json({ ok: true, profile });
     }
   }
 
@@ -172,5 +232,6 @@ const ttlDays = (config.roomTtlMs / 86_400_000).toFixed(1);
 console.log(`\n✓ Hanzi Writer Pad listening on http://0.0.0.0:${port}`);
 console.log(`  Room TTL: ${ttlDays} days`);
 console.log(`  Data file: ${DATA_FILE}`);
+console.log(`  Study file: ${STUDY_FILE}`);
 console.log(`  AI notes:  ${aiNotes ? `enabled (${LLM_MODEL})` : "disabled (set LLM_API_KEY/LLM_BASE_URL/LLM_MODEL)"}`);
 console.log("");
