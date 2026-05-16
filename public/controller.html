@@ -6,6 +6,19 @@
 <title>汉字笔顺 · 控制台</title>
 <style>
   body { margin: 0; padding: 20px; font-family: -apple-system, sans-serif; background: #fafafa; color: #333; }
+  #profile { max-width: 380px; margin: 80px auto 0; text-align: center; }
+  #profile h2 { font-size: 18px; color: #555; font-weight: 500; margin-bottom: 24px; }
+  #profile input { width: 100%; box-sizing: border-box; text-align: center; font-size: 28px; padding: 16px; border: 1px solid #ddd; border-radius: 8px; -webkit-appearance: none; }
+  #profile button { margin-top: 16px; width: 100%; font-size: 18px; padding: 14px; border: 0; border-radius: 8px; background: #1677ff; color: #fff; }
+  #profile .error { color: #d33; font-size: 14px; margin-top: 12px; min-height: 18px; }
+  #profile .profile-sub { color: #999; font-size: 13px; margin: -16px 0 18px; }
+  #profile-history { margin-top: 28px; text-align: left; }
+  .profile-history-label { color: #999; font-size: 12px; margin-bottom: 8px; }
+  #profile-history-list { display: flex; flex-wrap: wrap; gap: 8px; }
+  .profile-chip { display: inline-flex; align-items: center; background: #fff; border: 1px solid #e3e3e8; border-radius: 999px; overflow: hidden; }
+  .profile-chip-name { padding: 6px 12px; font-size: 15px; color: #333; cursor: pointer; border: 0; background: transparent; }
+  .profile-chip-del { padding: 6px 8px; font-size: 14px; color: #bbb; cursor: pointer; border: 0; background: transparent; border-left: 1px solid #eee; }
+  .profile-chip-del:hover { color: #d33; }
   #pairing { max-width: 380px; margin: 80px auto 0; text-align: center; }
   #pairing h2 { font-size: 18px; color: #555; font-weight: 500; margin-bottom: 24px; }
   #pairing input { width: 100%; box-sizing: border-box; text-align: center; font-size: 36px; letter-spacing: 0.3em; padding: 16px; border: 1px solid #ddd; border-radius: 8px; font-feature-settings: "tnum"; -webkit-appearance: none; }
@@ -13,7 +26,8 @@
   #pairing .error { color: #d33; font-size: 14px; margin-top: 12px; min-height: 18px; }
   #controlling { display: none; }
   #room-tag { color: #999; font-size: 13px; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center; }
-  #room-tag .leave { color: #1677ff; cursor: pointer; }
+  #room-tag .actions { display: flex; gap: 12px; }
+  #room-tag .leave, #room-tag .switch-profile { color: #1677ff; cursor: pointer; }
   h1 { font-size: 16px; color: #666; margin: 0 0 16px; font-weight: 500; }
   form { display: flex; gap: 8px; margin-bottom: 24px; }
   input.word { flex: 1; font-size: 28px; padding: 12px 16px; border: 1px solid #ddd; border-radius: 8px; -webkit-appearance: none; }
@@ -50,10 +64,35 @@
   .wb-chars { display: grid; grid-template-columns: repeat(auto-fill, minmax(48px, 1fr)); gap: 6px; }
   .wb-chars button { font-size: 22px; padding: 8px 0; background: #fff; color: #333; border: 1px solid #e3e3e8; border-radius: 8px; cursor: pointer; }
   .wb-chars button:active { background: #1677ff; color: #fff; border-color: #1677ff; }
+  #study { margin-top: 24px; border-top: 1px solid #eee; padding-top: 18px; }
+  .study-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 12px; }
+  .study-head strong { font-size: 15px; color: #444; }
+  .study-head span { color: #999; font-size: 12px; }
+  .study-group { margin-top: 16px; }
+  .study-title { color: #777; font-size: 13px; margin-bottom: 8px; }
+  .study-list { display: flex; flex-wrap: wrap; gap: 8px; }
+  .study-item { display: inline-flex; align-items: stretch; background: #fff; border: 1px solid #e3e3e8; border-radius: 8px; overflow: hidden; }
+  .study-char, .study-done { border: 0; background: transparent; cursor: pointer; }
+  .study-char { font-size: 24px; color: #333; padding: 7px 12px; }
+  .study-done { color: #22a06b; padding: 0 10px; border-left: 1px solid #eee; font-size: 16px; }
+  .study-empty { color: #bbb; font-size: 13px; }
+  .study-item.mastered { opacity: 0.75; }
 </style>
 </head>
 <body>
-  <div id="pairing">
+  <div id="profile">
+    <h2>学习账号</h2>
+    <div class="profile-sub">输入名字即可，第一次会自动创建</div>
+    <input id="profile-input" type="text" maxlength="32" placeholder="例如：小宝" autocomplete="off" />
+    <button id="profile-btn">继续</button>
+    <div class="error" id="profile-error"></div>
+    <div id="profile-history" style="display:none">
+      <div class="profile-history-label">本设备用过</div>
+      <div id="profile-history-list"></div>
+    </div>
+  </div>
+
+  <div id="pairing" style="display:none">
     <h2>请输入 iPad 上的 6 位配对码</h2>
     <input id="pair-input" type="tel" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="off" />
     <button id="pair-btn">加入</button>
@@ -63,7 +102,10 @@
   <div id="controlling">
     <div id="room-tag">
       <span id="tag-text"></span>
-      <span class="leave" id="leave">离开</span>
+      <span class="actions">
+        <span class="switch-profile" id="switch-profile">换账号</span>
+        <span class="leave" id="leave">离开</span>
+      </span>
     </div>
 
     <div id="monitor" style="display:none">
@@ -86,6 +128,25 @@
     <div id="recent-label">最近用过</div>
     <div id="recent"></div>
 
+    <section id="study">
+      <div class="study-head">
+        <strong>学习档案</strong>
+        <span id="study-profile"></span>
+      </div>
+      <div class="study-group">
+        <div class="study-title">今日复习</div>
+        <div class="study-list" id="study-today"></div>
+      </div>
+      <div class="study-group">
+        <div class="study-title">历史</div>
+        <div class="study-list" id="study-history"></div>
+      </div>
+      <div class="study-group">
+        <div class="study-title">已会</div>
+        <div class="study-list" id="study-mastered"></div>
+      </div>
+    </section>
+
     <button id="wordbook-btn" type="button">📖 生字本</button>
     <div id="wordbook-panel" style="display:none">
       <div id="wordbook-content"></div>
@@ -96,6 +157,61 @@
     import { pinyin as toPinyin } from "https://cdn.jsdelivr.net/npm/pinyin-pro@3/+esm";
 
     const KEY = "hwp.controller.room";
+    const PROFILE_KEY = "hwp.controller.profile";
+    const PROFILE_HISTORY_KEY = "hwp.controller.profile.history";
+    const profileEl = document.getElementById("profile");
+    const profileInput = document.getElementById("profile-input");
+    const profileBtn = document.getElementById("profile-btn");
+    const profileError = document.getElementById("profile-error");
+    const profileHistoryEl = document.getElementById("profile-history");
+    const profileHistoryListEl = document.getElementById("profile-history-list");
+
+    function loadProfileHistory() {
+      try { return JSON.parse(localStorage.getItem(PROFILE_HISTORY_KEY) || "[]"); }
+      catch { return []; }
+    }
+    function saveProfileHistory(list) {
+      localStorage.setItem(PROFILE_HISTORY_KEY, JSON.stringify(list.slice(0, 8)));
+    }
+    function rememberProfile(id) {
+      const cur = loadProfileHistory().filter((x) => x !== id);
+      cur.unshift(id);
+      saveProfileHistory(cur);
+    }
+    function forgetProfile(id) {
+      saveProfileHistory(loadProfileHistory().filter((x) => x !== id));
+    }
+    function renderProfileHistory() {
+      const list = loadProfileHistory();
+      if (!list.length) { profileHistoryEl.style.display = "none"; return; }
+      profileHistoryEl.style.display = "block";
+      profileHistoryListEl.innerHTML = "";
+      for (const id of list) {
+        const chip = document.createElement("div");
+        chip.className = "profile-chip";
+        const name = document.createElement("button");
+        name.type = "button";
+        name.className = "profile-chip-name";
+        name.textContent = id;
+        name.addEventListener("click", () => {
+          profileInput.value = id;
+          enterProfile(id);
+        });
+        const del = document.createElement("button");
+        del.type = "button";
+        del.className = "profile-chip-del";
+        del.textContent = "×";
+        del.title = "从这台设备移除";
+        del.addEventListener("click", (e) => {
+          e.stopPropagation();
+          forgetProfile(id);
+          renderProfileHistory();
+        });
+        chip.appendChild(name);
+        chip.appendChild(del);
+        profileHistoryListEl.appendChild(chip);
+      }
+    }
     const pairingEl = document.getElementById("pairing");
     const controllingEl = document.getElementById("controlling");
     const pairInput = document.getElementById("pair-input");
@@ -103,11 +219,18 @@
     const pairError = document.getElementById("pair-error");
     const tagText = document.getElementById("tag-text");
     const leaveBtn = document.getElementById("leave");
+    const switchProfileBtn = document.getElementById("switch-profile");
     const f = document.getElementById("f");
     const inp = document.getElementById("word");
     const statusEl = document.getElementById("status");
     const recentEl = document.getElementById("recent");
+    const studyProfileEl = document.getElementById("study-profile");
+    const studyTodayEl = document.getElementById("study-today");
+    const studyHistoryEl = document.getElementById("study-history");
+    const studyMasteredEl = document.getElementById("study-mastered");
 
+    let profileId = null;
+    let profile = null;
     let roomCode = null;
     let es = null;
 
@@ -115,7 +238,17 @@
       return c.slice(0, 3) + "-" + c.slice(3);
     }
 
+    function showProfile(msg) {
+      profileEl.style.display = "block";
+      pairingEl.style.display = "none";
+      controllingEl.style.display = "none";
+      profileError.textContent = msg || "";
+      renderProfileHistory();
+      profileInput.focus();
+    }
+
     function showPairing(msg) {
+      profileEl.style.display = "none";
       pairingEl.style.display = "block";
       controllingEl.style.display = "none";
       pairError.textContent = msg || "";
@@ -123,9 +256,10 @@
     }
 
     function showControlling() {
+      profileEl.style.display = "none";
       pairingEl.style.display = "none";
       controllingEl.style.display = "block";
-      tagText.textContent = `房间 ${formatCode(roomCode)}`;
+      tagText.textContent = `${profileId} · 房间 ${formatCode(roomCode)}`;
       inp.focus();
     }
 
@@ -138,7 +272,7 @@
       const r = await fetch(`/api/rooms/${roomCode}/set`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ word }),
+        body: JSON.stringify({ word, profileId }),
       });
       if (!r.ok) {
         if (r.status === 404) {
@@ -148,6 +282,11 @@
         const t = await r.text();
         flash(t || "出错");
         return false;
+      }
+      const data = await r.json();
+      if (data.profile) {
+        profile = data.profile;
+        renderStudy(profile);
       }
       return true;
     }
@@ -237,6 +376,19 @@
       showPairing(msg);
     }
 
+    function switchProfile() {
+      if (es) es.close();
+      es = null;
+      profileId = null;
+      profile = null;
+      roomCode = null;
+      lastMonitored = null;
+      monEl.style.display = "none";
+      localStorage.removeItem(PROFILE_KEY);
+      localStorage.removeItem(KEY);
+      showProfile("");
+    }
+
     async function tryJoin(code) {
       const r = await fetch(`/api/rooms/${code}`);
       if (!r.ok) return false;
@@ -244,7 +396,45 @@
       localStorage.setItem(KEY, code);
       showControlling();
       connect();
-      fetch(`/api/rooms/${code}/join`, { method: "POST" }).catch(() => {});
+      const joinRes = await fetch(`/api/rooms/${code}/join`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ profileId }),
+      }).catch(() => null);
+      if (joinRes?.ok) {
+        const data = await joinRes.json();
+        if (data.profile) {
+          profile = data.profile;
+          renderStudy(profile);
+        }
+      }
+      return true;
+    }
+
+    async function enterProfile(raw) {
+      const id = raw.trim();
+      if (!id) {
+        profileError.textContent = "请输入学习账号";
+        return false;
+      }
+      const r = await fetch("/api/profiles", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ profileId: id }),
+      });
+      if (!r.ok) {
+        profileError.textContent = await r.text();
+        return false;
+      }
+      profile = await r.json();
+      profileId = profile.profileId;
+      profileInput.value = profileId;
+      localStorage.setItem(PROFILE_KEY, profileId);
+      rememberProfile(profileId);
+      renderStudy(profile);
+      if (profile.roomCode && (await tryJoin(profile.roomCode))) return true;
+      localStorage.removeItem(KEY);
+      showPairing(profile.roomCode ? "原房间已过期，请重新输入 iPad 上的码" : "");
       return true;
     }
 
@@ -263,6 +453,11 @@
     });
 
     leaveBtn.addEventListener("click", () => leave(""));
+    switchProfileBtn.addEventListener("click", switchProfile);
+    profileBtn.addEventListener("click", () => enterProfile(profileInput.value));
+    profileInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") profileBtn.click();
+    });
 
     f.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -336,11 +531,64 @@
       }
     });
 
+    async function markMastered(ch) {
+      if (!profileId) return;
+      const r = await fetch(`/api/profiles/${encodeURIComponent(profileId)}/master`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ word: ch }),
+      });
+      if (!r.ok) {
+        flash(await r.text());
+        return;
+      }
+      profile = await r.json();
+      renderStudy(profile);
+    }
+
+    function renderStudy(p) {
+      if (!p) return;
+      studyProfileEl.textContent = p.profileId;
+      renderStudyList(studyTodayEl, p.today, { done: true });
+      renderStudyList(studyHistoryEl, (p.history || []).slice(0, 24), { done: true });
+      renderStudyList(studyMasteredEl, (p.mastered || []).slice(0, 24), { mastered: true });
+    }
+
+    function renderStudyList(el, list, opts) {
+      el.innerHTML = "";
+      if (!list || list.length === 0) {
+        const empty = document.createElement("span");
+        empty.className = "study-empty";
+        empty.textContent = "暂无";
+        el.appendChild(empty);
+        return;
+      }
+      for (const item of list) {
+        const wrap = document.createElement("span");
+        wrap.className = opts.mastered ? "study-item mastered" : "study-item";
+        const charBtn = document.createElement("button");
+        charBtn.type = "button";
+        charBtn.className = "study-char";
+        charBtn.textContent = item.char;
+        charBtn.addEventListener("click", () => send(item.char));
+        wrap.appendChild(charBtn);
+        if (opts.done) {
+          const doneBtn = document.createElement("button");
+          doneBtn.type = "button";
+          doneBtn.className = "study-done";
+          doneBtn.title = "我会了";
+          doneBtn.textContent = "✓";
+          doneBtn.addEventListener("click", () => markMastered(item.char));
+          wrap.appendChild(doneBtn);
+        }
+        el.appendChild(wrap);
+      }
+    }
+
     async function start() {
-      const stored = localStorage.getItem(KEY);
-      if (stored && (await tryJoin(stored))) return;
-      localStorage.removeItem(KEY);
-      showPairing("");
+      const storedProfile = localStorage.getItem(PROFILE_KEY);
+      if (storedProfile && (await enterProfile(storedProfile))) return;
+      showProfile("");
     }
 
     start();
