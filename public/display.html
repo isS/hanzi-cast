@@ -88,7 +88,34 @@
   body:not(.show-stroke-num) #stage .stroke-num { display: none; }
   body:not(.show-start-dot) #stage .start-dot { display: none; }
 
-  #pinyin { margin-top: 8px; font-size: 26px; color: var(--muted); letter-spacing: 0.05em; min-height: 32px; font-feature-settings: "tnum"; }
+  /* 拼音四线三格 */
+  #pinyin {
+    position: relative; margin-top: 14px;
+    width: min(360px, 80vw); height: 78px; box-sizing: border-box;
+  }
+  #pinyin .lines {
+    position: absolute; inset: 0; pointer-events: none;
+  }
+  #pinyin .lines::before,
+  #pinyin .lines::after {
+    content: ""; position: absolute; left: 0; right: 0;
+  }
+  /* 顶/底 实线（蓝），上中/下中 虚线（淡蓝） */
+  #pinyin .lines::before { top: 0; border-top: 2px solid #6fa6ff; }
+  #pinyin .lines::after  { bottom: 0; border-bottom: 2px solid #6fa6ff; }
+  #pinyin .lines .mid-top    { position: absolute; left: 0; right: 0; top: 33.33%; border-top: 1px dashed #b6cdff; }
+  #pinyin .lines .mid-bottom { position: absolute; left: 0; right: 0; top: 66.66%; border-top: 1px dashed #b6cdff; }
+  #pinyin .text {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    font-family: "Helvetica Neue", "PingFang SC", sans-serif;
+    font-size: 44px; line-height: 1;
+    color: #1d1d1f; letter-spacing: 0.06em;
+    font-feature-settings: "tnum";
+    /* 视觉上让字母 x 高度落在中格里：往下偏一点点 */
+    padding-top: 4px;
+  }
+  #pinyin.hidden { visibility: hidden; }
   #words { margin-top: 8px; font-size: 22px; color: #555; min-height: 28px; }
   #words .sep { color: #ccc; margin: 0 8px; }
 
@@ -233,7 +260,13 @@
       <div id="stroke-count"></div>
       <div id="stage"></div>
     </div>
-    <div id="pinyin"></div>
+    <div id="pinyin">
+      <div class="lines">
+        <div class="mid-top"></div>
+        <div class="mid-bottom"></div>
+      </div>
+      <div class="text" id="pinyin-text"></div>
+    </div>
     <div id="words"></div>
     <div id="ai-note">
       <button id="ai-reject" title="不喜欢这条，下次换一种">👎</button>
@@ -566,8 +599,9 @@
     }
 
     async function applyExtras(char, extras) {
-      pinyinEl.textContent = (settings.pinyin && extras.py) ? extras.py : "";
-      pinyinEl.style.visibility = pinyinEl.textContent ? "visible" : "hidden";
+      const pyText = (settings.pinyin && extras.py) ? extras.py : "";
+      document.getElementById("pinyin-text").textContent = pyText;
+      pinyinEl.style.visibility = pyText ? "visible" : "hidden";
 
       const showWords = settings.words;
       const showAi = settings.ai;
