@@ -5,3 +5,7 @@ data/
 .DS_Store
 *.log
 bun.lock
+
+# 全局 gitignore 排除了 vendor/，本项目要带前端依赖，反向排除
+!public/vendor/
+!public/vendor/**
