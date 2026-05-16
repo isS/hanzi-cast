@@ -23,6 +23,24 @@
   #recent-label { color: #999; font-size: 13px; margin-bottom: 8px; }
   #recent { display: flex; flex-wrap: wrap; gap: 8px; }
   #recent button { font-size: 28px; padding: 8px 16px; background: #fff; color: #333; border: 1px solid #ddd; border-radius: 8px; }
+  #monitor {
+    margin: 8px 0 20px; padding: 12px 14px;
+    background: #fff; border: 1px solid #ececf0; border-radius: 12px;
+    box-shadow: 0 1px 0 rgba(0,0,0,0.02);
+  }
+  #monitor .mon-label { font-size: 12px; color: #999; margin-bottom: 8px; letter-spacing: 0.04em; }
+  #monitor .mon-body { display: flex; align-items: center; gap: 14px; }
+  #mon-char {
+    width: 64px; height: 64px; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 44px; line-height: 1; color: #1d1d1f;
+    background: #fafafa; border: 1px solid #ececf0; border-radius: 10px;
+    font-family: -apple-system, "PingFang SC", "Songti SC", serif;
+  }
+  #monitor .mon-meta { flex: 1; min-width: 0; }
+  #mon-pinyin { font-size: 14px; color: #888; font-feature-settings: "tnum"; letter-spacing: 0.05em; }
+  #mon-words { font-size: 14px; color: #555; margin-top: 4px; }
+  #mon-words .sep { color: #ccc; margin: 0 6px; }
   #wordbook-btn { margin-top: 28px; width: 100%; font-size: 15px; padding: 12px; border: 0; border-radius: 8px; background: #fff; color: #1677ff; border: 1px solid #d6e4ff; cursor: pointer; }
   #wordbook-btn.open { background: #1677ff; color: #fff; border-color: #1677ff; }
   #wordbook-panel { margin-top: 16px; }
@@ -47,6 +65,18 @@
       <span id="tag-text"></span>
       <span class="leave" id="leave">离开</span>
     </div>
+
+    <div id="monitor" style="display:none">
+      <div class="mon-label">📺 iPad 正在显示</div>
+      <div class="mon-body">
+        <div id="mon-char"></div>
+        <div class="mon-meta">
+          <div id="mon-pinyin"></div>
+          <div id="mon-words"></div>
+        </div>
+      </div>
+    </div>
+
     <h1>汉字笔顺 · 控制台</h1>
     <form id="f">
       <input id="word" class="word" type="text" autocomplete="off" autofocus placeholder="输入汉字" />
@@ -63,6 +93,8 @@
   </div>
 
   <script type="module">
+    import { pinyin as toPinyin } from "https://cdn.jsdelivr.net/npm/pinyin-pro@3/+esm";
+
     const KEY = "hwp.controller.room";
     const pairingEl = document.getElementById("pairing");
     const controllingEl = document.getElementById("controlling");
@@ -136,13 +168,71 @@
       es.onmessage = (ev) => {
         const msg = JSON.parse(ev.data);
         if (Array.isArray(msg.recent)) renderRecent(msg.recent);
+        if (msg.word !== undefined) renderMonitor(msg.word);
       };
+    }
+
+    // —— 同步 display 显示的字 ——
+    const monEl = document.getElementById("monitor");
+    const monChar = document.getElementById("mon-char");
+    const monPinyin = document.getElementById("mon-pinyin");
+    const monWords = document.getElementById("mon-words");
+    let extrasCache = null;
+
+    async function getExtras() {
+      if (!extrasCache) {
+        try { extrasCache = await fetch("/extras.json").then(r => r.json()); }
+        catch { extrasCache = {}; }
+      }
+      return extrasCache;
+    }
+
+    let lastMonitored = null;
+    async function renderMonitor(word) {
+      if (!word) {
+        monEl.style.display = "none";
+        lastMonitored = null;
+        return;
+      }
+      if (word === lastMonitored) return;
+      lastMonitored = word;
+      monEl.style.display = "block";
+      monChar.textContent = word;
+
+      // pinyin
+      try { monPinyin.textContent = toPinyin(word, { toneType: "symbol" }); }
+      catch { monPinyin.textContent = ""; }
+
+      // words: 精选优先，否则按需调一次 LLM（与 display 共享后端缓存）
+      monWords.textContent = "";
+      const extras = await getExtras();
+      const entry = extras[word];
+      if (entry && Array.isArray(entry.words) && entry.words.length) {
+        renderMonWords(entry.words);
+        return;
+      }
+      try {
+        const r = await fetch(`/api/ai-note/${encodeURIComponent(word)}`);
+        if (lastMonitored !== word) return;
+        if (r.ok) {
+          const data = await r.json();
+          if (Array.isArray(data.words) && data.words.length) renderMonWords(data.words);
+        }
+      } catch {}
+    }
+
+    function renderMonWords(list) {
+      monWords.innerHTML = list
+        .map((w) => `<span>${w}</span>`)
+        .join(`<span class="sep">·</span>`);
     }
 
     function leave(msg) {
       if (es) es.close();
       es = null;
       roomCode = null;
+      lastMonitored = null;
+      monEl.style.display = "none";
       localStorage.removeItem(KEY);
       showPairing(msg);
     }
