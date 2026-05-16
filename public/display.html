@@ -234,6 +234,10 @@
         <span>起笔点 <span class="meta">楷书入笔提示</span></span>
         <span class="switch"><input type="checkbox" id="set-start-dot"/><span class="slider"></span></span>
       </label>
+      <label class="toggle-row">
+        <span>循环播放 <span class="meta">默认关</span></span>
+        <span class="switch"><input type="checkbox" id="set-loop"/><span class="slider"></span></span>
+      </label>
     </div>
   </div>
 
@@ -253,8 +257,8 @@
         radicalColor = "#d92020",
         outlineColor = "#ededf0",
         strokeWidth = 36,
-        strokeAnimMs = 500,
-        strokeDelayMs = 120,
+        strokeAnimMs = STROKE_ANIM_MS,
+        strokeDelayMs = STROKE_DELAY_MS,
       } = opts || {};
       const rad = new Set(charData.radStrokes || []);
 
@@ -353,7 +357,10 @@
 
     const ROOM_KEY = "hwp.display.room";
     const SETTINGS_KEY = "hwp.display.settings";
-    const DEFAULT_SETTINGS = { pinyin: true, words: true, ai: false, grid: "mi", strokeNum: true, startDot: true };
+    const DEFAULT_SETTINGS = { pinyin: true, words: true, ai: false, grid: "mi", strokeNum: true, startDot: true, loop: false };
+    const STROKE_ANIM_MS = 500;
+    const STROKE_DELAY_MS = 120;
+    const LOOP_PAUSE_MS = 1500;
 
     const $ = (id) => document.getElementById(id);
     const waitingEl = $("waiting");
@@ -391,6 +398,7 @@
       $("set-ai").checked = settings.ai;
       $("set-stroke-num").checked = settings.strokeNum;
       $("set-start-dot").checked = settings.startDot;
+      $("set-loop").checked = settings.loop;
       document.querySelectorAll(".seg-btn").forEach((b) => {
         b.classList.toggle("active", b.dataset.grid === settings.grid);
       });
@@ -568,7 +576,13 @@
       if (needAiFromLlm && !result) aiNoteEl.style.display = "none";
     }
 
+    let loopTimer = null;
+    function clearLoopTimer() {
+      if (loopTimer) { clearTimeout(loopTimer); loopTimer = null; }
+    }
+
     async function render(char) {
+      clearLoopTimer();
       currentChar = char;
       stageEl.innerHTML = "";
       $("stroke-count").textContent = "";
@@ -590,6 +604,14 @@
 
       const { strokeCount } = renderHardPen(stageEl, charData, {});
       $("stroke-count").textContent = `${strokeCount} 笔`;
+
+      // 循环播放：所有笔画结束后停顿 LOOP_PAUSE_MS，再重画一遍
+      if (settings.loop && strokeCount > 0) {
+        const totalMs = strokeCount * (STROKE_ANIM_MS + STROKE_DELAY_MS) + LOOP_PAUSE_MS;
+        loopTimer = setTimeout(() => {
+          if (currentChar === char && settings.loop) render(char);
+        }, totalMs);
+      }
     }
 
     function connect(code) {
@@ -676,6 +698,12 @@
     bindToggle("set-ai", "ai");
     bindToggle("set-stroke-num", "strokeNum");
     bindToggle("set-start-dot", "startDot");
+    bindToggle("set-loop", "loop");
+    // loop 切换：OFF 立刻取消下一次重播；ON 立刻重画一遍（同时启动循环）
+    $("set-loop").addEventListener("change", () => {
+      if (!settings.loop) clearLoopTimer();
+      else if (currentChar) render(currentChar);
+    });
     document.querySelectorAll(".seg-btn").forEach((b) => {
       b.addEventListener("click", () => {
         settings.grid = b.dataset.grid;
