@@ -242,12 +242,13 @@
   </div>
 
   <script type="module">
+    import HanziWriter from "https://cdn.jsdelivr.net/npm/hanzi-writer@3.7/+esm";
     import { pinyin as toPinyin } from "https://cdn.jsdelivr.net/npm/pinyin-pro@3/+esm";
 
-    // —— 硬笔风格渲染器 ——
-    // 用 hanzi-writer-data 里的 medians（每笔中心线）做均匀宽度的笔画动画，
-    // 配合背景里的灰色 outline（来自 strokes，毛笔填充路径）做"描红"提示。
-    // hanzi-writer-data 坐标约定：viewBox 0..1024，但 y 轴方向反转，所以加 translate+scale 翻转。
+    // —— 楷书渲染器 ——
+    // 用 hanzi-writer 渲染真正的楷书笔锋（起笔顿、行笔粗细变化、收笔出锋），
+    // 上面叠一层 overlay SVG 放起笔红点和笔顺号。
+    // hanzi-writer-data 坐标系：0..1024，y 轴翻转 → translate(0,900) scale(1,-1)。
     const SVG_NS = "http://www.w3.org/2000/svg";
     const HW_TRANSFORM = "translate(0, 900) scale(1, -1)";
 
@@ -256,103 +257,86 @@
         strokeColor = "#1d1d1f",
         radicalColor = "#d92020",
         outlineColor = "#ededf0",
-        strokeWidth = 36,
-        strokeAnimMs = STROKE_ANIM_MS,
         strokeDelayMs = STROKE_DELAY_MS,
       } = opts || {};
-      const rad = new Set(charData.radStrokes || []);
 
+      const strokeCount = (charData.medians || []).length;
       stageEl.innerHTML = "";
-      const svg = document.createElementNS(SVG_NS, "svg");
-      svg.setAttribute("viewBox", "0 0 1024 1024");
-      svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
+      const w = stageEl.clientWidth || 400;
+      const h = stageEl.clientHeight || 400;
+
+      // 1) hanzi-writer 渲染主体（楷书笔锋）
+      const writer = HanziWriter.create(stageEl, "_unused_", {
+        width: w, height: h, padding: 5,
+        strokeColor, radicalColor, outlineColor,
+        showOutline: true,
+        strokeAnimationSpeed: 1.2,
+        delayBetweenStrokes: strokeDelayMs,
+        charDataLoader: (_c, onComplete) => onComplete(charData),
+      });
+
+      // 2) overlay SVG 叠放起笔点 + 笔顺号
+      const overlay = document.createElementNS(SVG_NS, "svg");
+      overlay.setAttribute("viewBox", "0 0 1024 1024");
+      overlay.setAttribute("preserveAspectRatio", "xMidYMid meet");
+      overlay.style.cssText = "position:absolute;inset:0;width:100%;height:100%;pointer-events:none;";
       const g = document.createElementNS(SVG_NS, "g");
       g.setAttribute("transform", HW_TRANSFORM);
-      svg.appendChild(g);
+      overlay.appendChild(g);
 
-      // 1) 描红：毛笔风格的轮廓淡灰色填充
-      if (Array.isArray(charData.strokes)) {
-        for (const d of charData.strokes) {
-          const p = document.createElementNS(SVG_NS, "path");
-          p.setAttribute("d", d);
-          p.setAttribute("fill", outlineColor);
-          g.appendChild(p);
-        }
-      }
-
-      // 2) 硬笔：沿 medians 画固定宽度的圆头线
-      const strokes = [];
-      const startPoints = [];
-      (charData.medians || []).forEach((points, i) => {
-        if (!points || points.length < 2) return;
-        const d = "M " + points.map((pt) => `${pt[0]} ${pt[1]}`).join(" L ");
-        const p = document.createElementNS(SVG_NS, "path");
-        p.setAttribute("d", d);
-        p.setAttribute("fill", "none");
-        p.setAttribute("stroke", rad.has(i) ? radicalColor : strokeColor);
-        p.setAttribute("stroke-width", String(strokeWidth));
-        p.setAttribute("stroke-linecap", "round");
-        p.setAttribute("stroke-linejoin", "round");
-        g.appendChild(p);
-        strokes.push(p);
-        startPoints.push(points[0]);
-      });
-
-      // 3) 起笔点 (楷书入笔提示) — 默认渲染但 CSS 可控显隐
       const startDots = [];
-      startPoints.forEach((pt) => {
-        const c = document.createElementNS(SVG_NS, "circle");
-        c.setAttribute("cx", pt[0]); c.setAttribute("cy", pt[1]);
-        c.setAttribute("r", "26");
-        c.setAttribute("fill", "#e02020");
-        c.setAttribute("class", "start-dot");
-        c.style.opacity = "0";
-        g.appendChild(c);
-        startDots.push(c);
-      });
-
-      // 4) 笔顺号 — 渲染在起笔点附近，CSS 可控显隐
       const strokeNums = [];
-      startPoints.forEach((pt, i) => {
-        // 序号放在起笔右上方一点
-        const nx = pt[0] + 60;
-        const ny = pt[1] + 60;
+      (charData.medians || []).forEach((points, i) => {
+        if (!points || points.length < 1) return;
+        const pt = points[0];
+        // 起笔红点
+        const dot = document.createElementNS(SVG_NS, "circle");
+        dot.setAttribute("cx", pt[0]); dot.setAttribute("cy", pt[1]);
+        dot.setAttribute("r", "26");
+        dot.setAttribute("fill", "#e02020");
+        dot.setAttribute("class", "start-dot");
+        dot.style.opacity = "0";
+        g.appendChild(dot);
+        startDots.push(dot);
+
+        // 笔顺号（在起笔右上一点，外加白边读得清）
+        const nx = pt[0] + 70;
+        const ny = pt[1] + 70;
         const t = document.createElementNS(SVG_NS, "text");
         t.setAttribute("x", nx); t.setAttribute("y", ny);
-        // 翻转回正常文本方向（外层 transform 已经 scale(1,-1)，里面文本需要再翻一次）
         t.setAttribute("transform", `translate(${nx} ${ny}) scale(1 -1) translate(${-nx} ${-ny})`);
         t.setAttribute("text-anchor", "middle");
         t.setAttribute("dominant-baseline", "central");
-        t.setAttribute("font-size", "70");
-        t.setAttribute("font-weight", "600");
+        t.setAttribute("font-size", "75");
+        t.setAttribute("font-weight", "700");
         t.setAttribute("fill", "#1677ff");
+        t.setAttribute("stroke", "#fff");
+        t.setAttribute("stroke-width", "8");
+        t.setAttribute("paint-order", "stroke");
         t.setAttribute("class", "stroke-num");
         t.style.opacity = "0";
         t.textContent = String(i + 1);
         g.appendChild(t);
         strokeNums.push(t);
       });
+      stageEl.appendChild(overlay);
 
-      stageEl.appendChild(svg);
-
-      // 5) stroke-dashoffset 动画 + 序号/起笔点同步出现
-      strokes.forEach((p, i) => {
-        const len = p.getTotalLength();
-        p.style.strokeDasharray = len;
-        p.style.strokeDashoffset = len;
-        p.getBoundingClientRect();
-        p.style.transition = `stroke-dashoffset ${strokeAnimMs}ms linear`;
-        const fireAt = i * (strokeAnimMs + strokeDelayMs);
-        setTimeout(() => { p.style.strokeDashoffset = "0"; }, fireAt);
-        setTimeout(() => {
-          startDots[i].style.transition = "opacity 200ms";
-          strokeNums[i].style.transition = "opacity 200ms";
-          startDots[i].style.opacity = "";
-          strokeNums[i].style.opacity = "";
-        }, fireAt);
+      // 3) 动画：hanzi-writer 内部按节奏，我们用回调同步起笔点和序号；结束回调用于循环
+      writer.animateCharacter({
+        onAnimateStrokeStart: (n) => {
+          if (startDots[n]) {
+            startDots[n].style.transition = "opacity 200ms";
+            startDots[n].style.opacity = "";
+          }
+          if (strokeNums[n]) {
+            strokeNums[n].style.transition = "opacity 200ms";
+            strokeNums[n].style.opacity = "";
+          }
+        },
+        onComplete: () => { opts?.onComplete?.(); },
       });
 
-      return { strokeCount: strokes.length, svg };
+      return { strokeCount };
     }
 
     const ROOM_KEY = "hwp.display.room";
@@ -602,16 +586,15 @@
         return;
       }
 
-      const { strokeCount } = renderHardPen(stageEl, charData, {});
+      const { strokeCount } = renderHardPen(stageEl, charData, {
+        onComplete: () => {
+          if (currentChar !== char || !settings.loop) return;
+          loopTimer = setTimeout(() => {
+            if (currentChar === char && settings.loop) render(char);
+          }, LOOP_PAUSE_MS);
+        },
+      });
       $("stroke-count").textContent = `${strokeCount} 笔`;
-
-      // 循环播放：所有笔画结束后停顿 LOOP_PAUSE_MS，再重画一遍
-      if (settings.loop && strokeCount > 0) {
-        const totalMs = strokeCount * (STROKE_ANIM_MS + STROKE_DELAY_MS) + LOOP_PAUSE_MS;
-        loopTimer = setTimeout(() => {
-          if (currentChar === char && settings.loop) render(char);
-        }, totalMs);
-      }
     }
 
     function connect(code) {
