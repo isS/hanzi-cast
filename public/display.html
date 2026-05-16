@@ -88,33 +88,19 @@
   body:not(.show-stroke-num) #stage .stroke-num { display: none; }
   body:not(.show-start-dot) #stage .start-dot { display: none; }
 
-  /* 拼音四线三格 */
+  /* 拼音四线三格（用 SVG 精确对齐 baseline 到下中线） */
   #pinyin {
-    position: relative; margin-top: 12px;
-    width: min(280px, 70vw); height: 60px; box-sizing: border-box;
+    margin-top: 12px;
+    width: min(280px, 70vw);
+    aspect-ratio: 280 / 60;
   }
-  #pinyin .lines {
-    position: absolute; inset: 0; pointer-events: none;
-  }
-  #pinyin .lines::before,
-  #pinyin .lines::after {
-    content: ""; position: absolute; left: 0; right: 0;
-  }
-  /* 顶/底 实线、上中/下中 虚线，全部浅蓝 */
-  #pinyin .lines::before { top: 0; border-top: 1px solid #c8d9f2; }
-  #pinyin .lines::after  { bottom: 0; border-bottom: 1px solid #c8d9f2; }
-  #pinyin .lines .mid-top    { position: absolute; left: 0; right: 0; top: 33.33%; border-top: 1px dashed #dfe8f5; }
-  #pinyin .lines .mid-bottom { position: absolute; left: 0; right: 0; top: 66.66%; border-top: 1px dashed #dfe8f5; }
-  #pinyin .text {
-    position: absolute; inset: 0;
-    display: flex; align-items: center; justify-content: center;
+  #pinyin svg { display: block; width: 100%; height: 100%; overflow: visible; }
+  #pinyin text {
     font-family: "Helvetica Neue", "PingFang SC", sans-serif;
-    font-size: 32px; line-height: 1;
-    color: #1d1d1f; letter-spacing: 0.06em;
     font-feature-settings: "tnum";
-    padding-top: 3px;
+    letter-spacing: 1.5px;
+    fill: #1d1d1f;
   }
-  #pinyin.hidden { visibility: hidden; }
   #words { margin-top: 8px; font-size: 22px; color: #555; min-height: 28px; }
   #words .sep { color: #ccc; margin: 0 8px; }
 
@@ -260,11 +246,13 @@
       <div id="stage"></div>
     </div>
     <div id="pinyin">
-      <div class="lines">
-        <div class="mid-top"></div>
-        <div class="mid-bottom"></div>
-      </div>
-      <div class="text" id="pinyin-text"></div>
+      <svg viewBox="0 0 280 60" preserveAspectRatio="xMidYMid meet">
+        <line x1="0" y1="1"  x2="280" y2="1"  stroke="#c8d9f2" stroke-width="1"/>
+        <line x1="0" y1="59" x2="280" y2="59" stroke="#c8d9f2" stroke-width="1"/>
+        <line x1="0" y1="20" x2="280" y2="20" stroke="#dfe8f5" stroke-width="1" stroke-dasharray="3 3"/>
+        <line x1="0" y1="40" x2="280" y2="40" stroke="#dfe8f5" stroke-width="1" stroke-dasharray="3 3"/>
+        <text id="pinyin-text" x="140" y="40" text-anchor="middle" font-size="28"></text>
+      </svg>
     </div>
     <div id="words"></div>
     <div id="ai-note">
