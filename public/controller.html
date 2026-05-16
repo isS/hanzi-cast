@@ -68,6 +68,16 @@
   .study-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 12px; }
   .study-head strong { font-size: 15px; color: #444; }
   .study-head span { color: #999; font-size: 12px; }
+  #study-stats {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px;
+    margin: 4px 0 18px;
+  }
+  .stat-cell {
+    background: #fafafa; border-radius: 8px; padding: 10px 8px; text-align: center;
+  }
+  .stat-num { font-size: 22px; font-weight: 600; color: #1d1d1f; font-feature-settings: "tnum"; line-height: 1.2; }
+  .stat-num.warn { color: #ff8800; }
+  .stat-label { font-size: 11px; color: #888; margin-top: 2px; }
   .study-group { margin-top: 16px; }
   .study-title { color: #777; font-size: 13px; margin-bottom: 8px; }
   .study-list { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -133,6 +143,7 @@
         <strong>学习档案</strong>
         <span id="study-profile"></span>
       </div>
+      <div id="study-stats"></div>
       <div class="study-group">
         <div class="study-title">今日复习</div>
         <div class="study-list" id="study-today"></div>
@@ -550,9 +561,26 @@
     function renderStudy(p) {
       if (!p) return;
       studyProfileEl.textContent = p.profileId;
+      renderStudyStats(p);
       renderStudyList(studyTodayEl, p.today, { done: true });
       renderStudyList(studyHistoryEl, (p.history || []).slice(0, 24), { done: true });
       renderStudyList(studyMasteredEl, (p.mastered || []).slice(0, 24), { mastered: true });
+    }
+
+    function renderStudyStats(p) {
+      const el = document.getElementById("study-stats");
+      const now = Date.now();
+      const dayMs = 86_400_000;
+      const learned7d = (p.history || []).filter(h => now - h.learnedAt < 7 * dayMs).length;
+      const todayCount = (p.today || []).length;
+      const masteredCount = (p.mastered || []).length;
+      const allLearned = (p.history || []).length + masteredCount;
+      el.innerHTML = `
+        <div class="stat-cell"><div class="stat-num">${learned7d}</div><div class="stat-label">近 7 天</div></div>
+        <div class="stat-cell"><div class="stat-num ${todayCount > 0 ? "warn" : ""}">${todayCount}</div><div class="stat-label">待复习</div></div>
+        <div class="stat-cell"><div class="stat-num">${masteredCount}</div><div class="stat-label">已会</div></div>
+        <div class="stat-cell"><div class="stat-num">${allLearned}</div><div class="stat-label">累计</div></div>
+      `;
     }
 
     function renderStudyList(el, list, opts) {
