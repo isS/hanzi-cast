@@ -245,7 +245,7 @@ const port = await findFreePort(config.port, 20);
 Bun.serve({ port, hostname: "0.0.0.0", fetch: handle, idleTimeout: 150 });
 
 const ttlDays = (config.roomTtlMs / 86_400_000).toFixed(1);
-console.log(`\n✓ Hanzi Writer Pad listening on http://0.0.0.0:${port}`);
+console.log(`\n✓ Hanzi Cast listening on http://0.0.0.0:${port}`);
 console.log(`  Room TTL: ${ttlDays} days`);
 console.log(`  Data file: ${DATA_FILE}`);
 console.log(`  Study file: ${STUDY_FILE}`);

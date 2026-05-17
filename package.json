@@ -1,7 +1,27 @@
 {
-  "name": "hanzi-writer-pad",
-  "version": "0.2.0",
-  "private": true,
+  "name": "hanzi-cast",
+  "version": "0.1.0",
+  "private": false,
+  "description": "Cast Chinese stroke-order animations from your phone to an iPad. Pair with a 6-digit code, type a hanzi, watch it animate.",
+  "keywords": [
+    "hanzi",
+    "chinese",
+    "stroke-order",
+    "education",
+    "bun",
+    "sse",
+    "ipad"
+  ],
+  "license": "MIT",
+  "author": "shaojianyi",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/isS/hanzi-cast.git"
+  },
+  "bugs": {
+    "url": "https://github.com/isS/hanzi-cast/issues"
+  },
+  "homepage": "https://github.com/isS/hanzi-cast#readme",
   "type": "module",
   "scripts": {
     "start": "bun server.ts",
