@@ -140,7 +140,7 @@ const phoneCtxV = await browser.newContext({
   viewport: { width: 430, height: 932 },
   isMobile: true,
   hasTouch: true,
-  recordVideo: { dir: VIDEO_DIR, size: { width: 390, height: 844 } },
+  recordVideo: { dir: VIDEO_DIR, size: { width: 430, height: 932 } },
 });
 const phoneV = await phoneCtxV.newPage();
 await phoneV.goto(`${BASE}/`, { waitUntil: "domcontentloaded" });

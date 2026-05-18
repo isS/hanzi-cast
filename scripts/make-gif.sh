@@ -22,7 +22,7 @@ PALETTE="$TMP/palette.png"
 ffmpeg -y \
   -i "$PHONE" -i "$IPAD" \
   -filter_complex "
-    [0:v]scale=-2:540,tpad=stop_mode=clone:stop_duration=10[ph];
+    [0:v]crop=iw:ih*0.75:0:0,scale=-2:540,tpad=stop_mode=clone:stop_duration=10[ph];
     [1:v]scale=-2:540,tpad=stop_mode=clone:stop_duration=10[ip];
     [ph][ip]hstack=inputs=2,trim=start=1.6:end=9.6,setpts=PTS-STARTPTS,fps=15
   " "$STACKED" 2>/dev/null
