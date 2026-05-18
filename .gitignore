@@ -4,6 +4,7 @@ data/
 .env
 .DS_Store
 *.log
+docs/media/.videos/
 
 # 全局 gitignore 排除了 vendor/，本项目要带前端依赖，反向排除
 !public/vendor/

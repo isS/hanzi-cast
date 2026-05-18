@@ -9,14 +9,15 @@
 给一年级孩子查汉字笔顺的小工具。iPad 显示笔顺动画，手机控制写哪个字。多设备配对、本地或自托管。控制端支持轻量学习账号，用来记录复习历史和"已会"归档。
 
 <p align="center">
-  <img src="docs/media/demo.gif" alt="手机输入 → iPad 笔顺动画 实时同步" width="720" />
+  <img src="docs/media/demo.gif" alt="Demo: 手机输入 → iPad 笔顺动画 实时同步" width="900" />
 </p>
 
-<p align="center">
-  <img src="docs/media/display.png" alt="iPad 笔顺动画（米字格 / 笔顺号 / 起笔红点）" width="360" />
-  &nbsp;
-  <img src="docs/media/controller.png" alt="手机控制端（输入 / 最近用过 / 生字本）" width="240" />
-</p>
+<table align="center">
+  <tr>
+    <td align="center" width="55%"><img src="docs/media/display.png" alt="iPad 笔顺动画：米字格 + 笔顺号 + 拼音 + 组词" /><br/><sub>iPad · 笔顺动画 + 米字格</sub></td>
+    <td align="center" width="30%"><img src="docs/media/controller.png" alt="手机控制端：输入框 + 最近用过 + 学习档案" /><br/><sub>手机 · 控制端</sub></td>
+  </tr>
+</table>
 
 ## 启动 / Quick start
 
