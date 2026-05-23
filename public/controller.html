@@ -402,25 +402,29 @@
     }
 
     async function tryJoin(code) {
-      const r = await fetch(`/api/rooms/${code}`);
-      if (!r.ok) return false;
-      roomCode = code;
-      localStorage.setItem(KEY, code);
-      showControlling();
-      connect();
       const joinRes = await fetch(`/api/rooms/${code}/join`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ profileId }),
       }).catch(() => null);
-      if (joinRes?.ok) {
-        const data = await joinRes.json();
-        if (data.profile) {
-          profile = data.profile;
-          renderStudy(profile);
-        }
+      if (!joinRes) return { ok: false, msg: "网络出错，请稍后再试" };
+      if (joinRes.status === 429) {
+        const msg = (await joinRes.text()) || "错误次数过多，请稍后再试";
+        return { ok: false, msg };
       }
-      return true;
+      if (!joinRes.ok) {
+        return { ok: false, msg: "未找到该房间，请确认 iPad 上的码" };
+      }
+      roomCode = code;
+      localStorage.setItem(KEY, code);
+      showControlling();
+      connect();
+      const data = await joinRes.json().catch(() => ({}));
+      if (data.profile) {
+        profile = data.profile;
+        renderStudy(profile);
+      }
+      return { ok: true };
     }
 
     async function enterProfile(raw) {
@@ -444,7 +448,7 @@
       localStorage.setItem(PROFILE_KEY, profileId);
       rememberProfile(profileId);
       renderStudy(profile);
-      if (profile.roomCode && (await tryJoin(profile.roomCode))) return true;
+      if (profile.roomCode && (await tryJoin(profile.roomCode)).ok) return true;
       localStorage.removeItem(KEY);
       showPairing(profile.roomCode ? "原房间已过期，请重新输入 iPad 上的码" : "");
       return true;
@@ -456,8 +460,8 @@
         pairError.textContent = "请输入 6 位数字";
         return;
       }
-      const ok = await tryJoin(v);
-      if (!ok) pairError.textContent = "未找到该房间，请确认 iPad 上的码";
+      const result = await tryJoin(v);
+      if (!result.ok) pairError.textContent = result.msg;
     });
 
     pairInput.addEventListener("keydown", (e) => {

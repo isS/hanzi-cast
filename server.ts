@@ -7,6 +7,7 @@ import { RoomStore } from "./src/rooms.ts";
 import { config } from "./src/config.ts";
 import { AiNoteService } from "./src/aiNote.ts";
 import { StudyStore } from "./src/study.ts";
+import { RateLimit, clientIp } from "./src/rateLimit.ts";
 
 const ROOT = import.meta.dir;
 const PUBLIC_DIR = join(ROOT, "public");
@@ -18,6 +19,10 @@ const STUDY_FILE = join(ROOT, "data", "study.json");
 const store = new RoomStore({ ttlMs: config.roomTtlMs, dataFile: DATA_FILE });
 const study = new StudyStore({ dataFile: STUDY_FILE });
 const buses = new Map<string, SSEBroadcaster>();
+const joinLimiter = new RateLimit({
+  maxFails: config.ipBanMaxFails,
+  banMs: config.ipBanMs,
+});
 
 const LLM_API_KEY = process.env.LLM_API_KEY;
 const LLM_BASE_URL = process.env.LLM_BASE_URL;
@@ -111,6 +116,41 @@ async function handle(req: Request): Promise<Response> {
   if (roomMatch) {
     const code = roomMatch[1];
     const sub = roomMatch[3];
+
+    // join 是唯一计入"失败配对"的入口，单独处理 ban 逻辑
+    if (sub === "join" && method === "POST") {
+      const ip = clientIp(req);
+      const banLeft = joinLimiter.bannedFor(ip);
+      if (banLeft > 0) {
+        const mins = Math.ceil(banLeft / 60_000);
+        return new Response(`错误次数过多，请 ${mins} 分钟后再试`, { status: 429 });
+      }
+      const r = store.get(code);
+      if (!r) {
+        const triggered = joinLimiter.recordFail(ip);
+        return new Response(
+          triggered ? "错误次数过多，已暂时封禁" : "配对码错误",
+          { status: triggered ? 429 : 404 },
+        );
+      }
+      joinLimiter.recordSuccess(ip);
+
+      const body = (await req.json().catch(() => ({}))) as { profileId?: unknown };
+      let profile = null;
+      if (typeof body.profileId === "string" && body.profileId.trim()) {
+        try {
+          profile = study.bindRoom(body.profileId, code);
+        } catch (e) {
+          return new Response((e as Error).message, { status: 400 });
+        }
+      }
+      const updated = store.markPaired(code);
+      if (!updated) return new Response("room not found", { status: 404 });
+      busFor(code).broadcast({ word: updated.word, recent: updated.recent, paired: updated.paired });
+      return Response.json({ ok: true, profile });
+    }
+
+    // 其他子路由：room 不存在直接 404，不计入失败次数（这些不是配对流程）
     const room = store.get(code);
     if (!room) return new Response("room not found", { status: 404 });
 
@@ -144,22 +184,6 @@ async function handle(req: Request): Promise<Response> {
       const updated = store.setWord(code, ch);
       busFor(code).broadcast({ word: updated.word, recent: updated.recent, paired: updated.paired });
       return Response.json({ ok: true, word: ch, profile });
-    }
-
-    if (sub === "join" && method === "POST") {
-      const body = (await req.json().catch(() => ({}))) as { profileId?: unknown };
-      let profile = null;
-      if (typeof body.profileId === "string" && body.profileId.trim()) {
-        try {
-          profile = study.bindRoom(body.profileId, code);
-        } catch (e) {
-          return new Response((e as Error).message, { status: 400 });
-        }
-      }
-      const updated = store.markPaired(code);
-      if (!updated) return new Response("room not found", { status: 404 });
-      busFor(code).broadcast({ word: updated.word, recent: updated.recent, paired: updated.paired });
-      return Response.json({ ok: true, profile });
     }
   }
 
@@ -239,15 +263,17 @@ async function handle(req: Request): Promise<Response> {
 setInterval(() => {
   const removed = store.sweepExpired();
   for (const code of removed) dropBus(code);
+  joinLimiter.sweep();
 }, config.gcIntervalMs);
 
 const port = await findFreePort(config.port, 20);
-Bun.serve({ port, hostname: "0.0.0.0", fetch: handle, idleTimeout: 150 });
+Bun.serve({ port, hostname: config.host, fetch: handle, idleTimeout: 150 });
 
 const ttlDays = (config.roomTtlMs / 86_400_000).toFixed(1);
-console.log(`\n✓ Hanzi Cast listening on http://0.0.0.0:${port}`);
+console.log(`\n✓ Hanzi Cast listening on http://${config.host}:${port}`);
 console.log(`  Room TTL: ${ttlDays} days`);
 console.log(`  Data file: ${DATA_FILE}`);
 console.log(`  Study file: ${STUDY_FILE}`);
 console.log(`  AI notes:  ${aiNotes ? `enabled (${LLM_MODEL})` : "disabled (set LLM_API_KEY/LLM_BASE_URL/LLM_MODEL)"}`);
+console.log(`  IP ban:    after ${config.ipBanMaxFails} bad join attempts → ban ${(config.ipBanMs / 60_000).toFixed(0)} min`);
 console.log("");
